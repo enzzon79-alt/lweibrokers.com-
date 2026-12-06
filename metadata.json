@@ -1,0 +1,6 @@
+{
+  "name": "INVEST PRO — Plataforma VIP de Investimento",
+  "description": "Plataforma de demonstração VIP de investimentos virtuais INVEST PRO (invest.lweibrokers.com) em Kwanzas (Kz).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

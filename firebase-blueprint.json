@@ -1,0 +1,558 @@
+{
+  "entities": {
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted marker document identifying an administrator UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    },
+    "PlatformConfig": {
+      "title": "PlatformConfig",
+      "description": "Global operational rules and editorial content stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "minRechargeKz": {
+          "type": "number"
+        },
+        "minWithdrawKz": {
+          "type": "number"
+        },
+        "withdrawFeeRate": {
+          "type": "number"
+        },
+        "dailyTaskClicksRequired": {
+          "type": "integer"
+        },
+        "planDurationDays": {
+          "type": "integer"
+        },
+        "brandName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 80
+        },
+        "domainLabel": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 120
+        },
+        "heroTitle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "heroSubtitle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 300
+        },
+        "welcomeTitle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 240
+        },
+        "welcomeSubtitle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "howItWorksSteps": {
+          "type": "array"
+        },
+        "platformPillars": {
+          "type": "array"
+        },
+        "landingSteps": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "minRechargeKz",
+        "minWithdrawKz",
+        "withdrawFeeRate",
+        "dailyTaskClicksRequired",
+        "planDurationDays",
+        "brandName",
+        "domainLabel",
+        "updatedAt"
+      ]
+    },
+    "PlatformStats": {
+      "title": "PlatformStats",
+      "description": "Live aggregate counters across the LWEI INVEST platform.",
+      "type": "object",
+      "properties": {
+        "totalUsers": {
+          "type": "integer"
+        },
+        "totalActivePlans": {
+          "type": "integer"
+        },
+        "totalCompletedPlans": {
+          "type": "integer"
+        },
+        "totalCapitalInvestedKz": {
+          "type": "number"
+        },
+        "totalGainsPaidKz": {
+          "type": "number"
+        },
+        "totalWalletBalanceKz": {
+          "type": "number"
+        },
+        "totalCreditsLogged": {
+          "type": "integer"
+        },
+        "totalTasksClicksLogged": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "totalUsers",
+        "totalActivePlans",
+        "totalCompletedPlans",
+        "totalCapitalInvestedKz",
+        "totalGainsPaidKz",
+        "totalWalletBalanceKz",
+        "totalCreditsLogged",
+        "totalTasksClicksLogged",
+        "updatedAt"
+      ]
+    },
+    "VipClass": {
+      "title": "VipClass",
+      "description": "VIP investment class tier stored in Firestore.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": ["primeira", "segunda", "terceira"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 240
+        },
+        "rangeLabel": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 80
+        },
+        "imagePath": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 300
+        },
+        "accentTone": {
+          "type": "string",
+          "enum": ["gold", "crimson", "obsidian"]
+        },
+        "order": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "title", "subtitle", "rangeLabel", "imagePath", "accentTone", "order", "updatedAt"]
+    },
+    "VipPlan": {
+      "title": "VipPlan",
+      "description": "Individual VIP investment plan belonging to a VIP class.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classId": {
+          "type": "string",
+          "enum": ["primeira", "segunda", "terceira"]
+        },
+        "className": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "vipName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "investmentKz": {
+          "type": "number"
+        },
+        "dailyGainKz": {
+          "type": "number"
+        },
+        "total45DaysKz": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "integer"
+        },
+        "order": {
+          "type": "integer"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "classId",
+        "className",
+        "vipName",
+        "investmentKz",
+        "dailyGainKz",
+        "total45DaysKz",
+        "durationDays",
+        "order",
+        "updatedAt"
+      ]
+    },
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private investor profile, wallet balance, and daily task cycle state.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "createdAtIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "tzOffsetMinutes": {
+          "type": "integer"
+        },
+        "walletAvailableKz": {
+          "type": "number"
+        },
+        "totalSimulatedGainsKz": {
+          "type": "number"
+        },
+        "activeVirtualInvestmentKz": {
+          "type": "number"
+        },
+        "activePlansCount": {
+          "type": "integer"
+        },
+        "completedPlansCount": {
+          "type": "integer"
+        },
+        "dailyTasks": {
+          "type": "object"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "fullName",
+        "email",
+        "phone",
+        "createdAtIso",
+        "tzOffsetMinutes",
+        "walletAvailableKz",
+        "totalSimulatedGainsKz",
+        "activeVirtualInvestmentKz",
+        "activePlansCount",
+        "completedPlansCount",
+        "dailyTasks",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserVipPlan": {
+      "title": "UserVipPlan",
+      "description": "Active or completed 45-day VIP plan owned by an investor.",
+      "type": "object",
+      "properties": {
+        "instanceId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "planId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "classId": {
+          "type": "string",
+          "enum": ["primeira", "segunda", "terceira"]
+        },
+        "className": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 80
+        },
+        "vipName": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 40
+        },
+        "investmentKz": {
+          "type": "number"
+        },
+        "dailyGainKz": {
+          "type": "number"
+        },
+        "total45DaysKz": {
+          "type": "number"
+        },
+        "durationDays": {
+          "type": "integer"
+        },
+        "activatedAtIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "activatedLocalDate": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "countedDates": {
+          "type": "array"
+        },
+        "accumulatedGainKz": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ATIVO", "CONCLUIDO"]
+        },
+        "completedAtIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "instanceId",
+        "userId",
+        "planId",
+        "classId",
+        "className",
+        "vipName",
+        "investmentKz",
+        "dailyGainKz",
+        "total45DaysKz",
+        "durationDays",
+        "activatedAtIso",
+        "activatedLocalDate",
+        "countedDates",
+        "accumulatedGainKz",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ActivityRecord": {
+      "title": "ActivityRecord",
+      "description": "Immutable financial or task activity record in user ledger or admin global feed.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 160
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10
+        },
+        "time": {
+          "type": "string",
+          "pattern": "^\\d{2}:\\d{2}:\\d{2}$",
+          "maxLength": 8
+        },
+        "timestampIso": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "RECARGA",
+            "LEVANTAMENTO",
+            "ATIVACAO_VIP",
+            "TAREFA_CLIQUE",
+            "CREDITO_DIARIO",
+            "CONCLUSAO_PLANO"
+          ]
+        },
+        "typeLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "vipLabel": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "amountKz": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["CONCLUÍDO", "REGISTADO", "CREDITADO"]
+        },
+        "details": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 400
+        },
+        "receiptFileName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "userEmail",
+        "date",
+        "time",
+        "timestampIso",
+        "type",
+        "typeLabel",
+        "vipLabel",
+        "amountKz",
+        "status",
+        "details",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Administrator role markers."
+    },
+    "/platform_config/{configId}": {
+      "schema": { "$ref": "#/entities/PlatformConfig" },
+      "description": "Platform rules and dynamic copy."
+    },
+    "/platform_stats/{statId}": {
+      "schema": { "$ref": "#/entities/PlatformStats" },
+      "description": "Live aggregate counters."
+    },
+    "/vip_classes/{classId}": {
+      "schema": { "$ref": "#/entities/VipClass" },
+      "description": "VIP class definitions."
+    },
+    "/vip_plans/{planId}": {
+      "schema": { "$ref": "#/entities/VipPlan" },
+      "description": "VIP investment plans."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Investor profile, wallet, and daily task state (PII isolated to owner or admin)."
+    },
+    "/users/{userId}/plans/{planInstanceId}": {
+      "schema": { "$ref": "#/entities/UserVipPlan" },
+      "description": "User-owned VIP plan instances."
+    },
+    "/users/{userId}/history/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityRecord" },
+      "description": "User-owned immutable financial and task activity ledger."
+    },
+    "/global_activities/{activityId}": {
+      "schema": { "$ref": "#/entities/ActivityRecord" },
+      "description": "Global activity feed for real-time administrative auditing."
+    }
+  }
+}

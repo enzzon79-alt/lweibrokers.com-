@@ -1,0 +1,695 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 3: Global Primitives
+    // -------------------------------------------------------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'enzzon79@gmail.com'
+      );
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isIsoDate(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isTimeHms(val) {
+      return val is string && val.size() == 8 && val.matches('^\\d{2}:\\d{2}:\\d{2}$');
+    }
+
+    function userExists(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 2 & 3: Entity Validation Blueprints (Synchronized with blueprint)
+    // -------------------------------------------------------------------------
+    function isValidAdminMarker(data, adminId) {
+      return isValidId(adminId) &&
+        data.keys().hasAll(['uid', 'email', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'createdAt']) &&
+        data.uid == adminId &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPlatformConfig(data) {
+      return data.keys().hasAll([
+          'minRechargeKz',
+          'minWithdrawKz',
+          'withdrawFeeRate',
+          'dailyTaskClicksRequired',
+          'planDurationDays',
+          'brandName',
+          'domainLabel',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'minRechargeKz',
+          'minWithdrawKz',
+          'withdrawFeeRate',
+          'dailyTaskClicksRequired',
+          'planDurationDays',
+          'brandName',
+          'domainLabel',
+          'heroTitle',
+          'heroSubtitle',
+          'welcomeTitle',
+          'welcomeSubtitle',
+          'howItWorksSteps',
+          'platformPillars',
+          'landingSteps',
+          'updatedAt'
+        ]) &&
+        data.minRechargeKz is number && data.minRechargeKz >= 100 && data.minRechargeKz <= 1000000 &&
+        data.minWithdrawKz is number && data.minWithdrawKz >= 100 && data.minWithdrawKz <= 1000000 &&
+        data.withdrawFeeRate is number && data.withdrawFeeRate >= 0 && data.withdrawFeeRate <= 0.5 &&
+        data.dailyTaskClicksRequired is int && data.dailyTaskClicksRequired >= 1 && data.dailyTaskClicksRequired <= 10 &&
+        data.planDurationDays is int && data.planDurationDays >= 1 && data.planDurationDays <= 365 &&
+        data.brandName is string && data.brandName.size() >= 2 && data.brandName.size() <= 80 &&
+        data.domainLabel is string && data.domainLabel.size() >= 3 && data.domainLabel.size() <= 120 &&
+        (!('heroTitle' in data) || (data.heroTitle is string && data.heroTitle.size() >= 3 && data.heroTitle.size() <= 200)) &&
+        (!('heroSubtitle' in data) || (data.heroSubtitle is string && data.heroSubtitle.size() >= 3 && data.heroSubtitle.size() <= 300)) &&
+        (!('welcomeTitle' in data) || (data.welcomeTitle is string && data.welcomeTitle.size() >= 3 && data.welcomeTitle.size() <= 240)) &&
+        (!('welcomeSubtitle' in data) || (data.welcomeSubtitle is string && data.welcomeSubtitle.size() >= 3 && data.welcomeSubtitle.size() <= 200)) &&
+        (!('howItWorksSteps' in data) || (data.howItWorksSteps is list && data.howItWorksSteps.size() <= 6 && (data.howItWorksSteps.size() == 0 || data.howItWorksSteps[0] is map))) &&
+        (!('platformPillars' in data) || (data.platformPillars is list && data.platformPillars.size() <= 6 && (data.platformPillars.size() == 0 || data.platformPillars[0] is map))) &&
+        (!('landingSteps' in data) || (data.landingSteps is list && data.landingSteps.size() <= 6 && (data.landingSteps.size() == 0 || data.landingSteps[0] is map))) &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidPlatformStats(data) {
+      return data.keys().hasAll([
+          'totalUsers',
+          'totalActivePlans',
+          'totalCompletedPlans',
+          'totalCapitalInvestedKz',
+          'totalGainsPaidKz',
+          'totalWalletBalanceKz',
+          'totalCreditsLogged',
+          'totalTasksClicksLogged',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'totalUsers',
+          'totalActivePlans',
+          'totalCompletedPlans',
+          'totalCapitalInvestedKz',
+          'totalGainsPaidKz',
+          'totalWalletBalanceKz',
+          'totalCreditsLogged',
+          'totalTasksClicksLogged',
+          'updatedAt'
+        ]) &&
+        data.totalUsers is int && data.totalUsers >= 0 &&
+        data.totalActivePlans is int && data.totalActivePlans >= 0 &&
+        data.totalCompletedPlans is int && data.totalCompletedPlans >= 0 &&
+        data.totalCapitalInvestedKz is number && data.totalCapitalInvestedKz >= 0 &&
+        data.totalGainsPaidKz is number && data.totalGainsPaidKz >= 0 &&
+        data.totalWalletBalanceKz is number && data.totalWalletBalanceKz >= 0 &&
+        data.totalCreditsLogged is int && data.totalCreditsLogged >= 0 &&
+        data.totalTasksClicksLogged is int && data.totalTasksClicksLogged >= 0 &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidVipClass(data, classId) {
+      return isValidId(classId) &&
+        data.keys().hasAll(['id', 'title', 'subtitle', 'rangeLabel', 'imagePath', 'accentTone', 'order', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'title', 'subtitle', 'rangeLabel', 'imagePath', 'accentTone', 'order', 'updatedAt']) &&
+        data.id == classId &&
+        data.id in ['primeira', 'segunda', 'terceira'] &&
+        data.title is string && data.title.size() >= 3 && data.title.size() <= 80 &&
+        data.subtitle is string && data.subtitle.size() >= 5 && data.subtitle.size() <= 240 &&
+        data.rangeLabel is string && data.rangeLabel.size() >= 5 && data.rangeLabel.size() <= 80 &&
+        data.imagePath is string && data.imagePath.size() >= 5 && data.imagePath.size() <= 300 &&
+        data.accentTone in ['gold', 'crimson', 'obsidian'] &&
+        data.order is int && data.order >= 1 && data.order <= 20 &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidVipPlan(data, planId) {
+      return isValidId(planId) &&
+        planId.size() >= 3 && planId.size() <= 64 &&
+        data.keys().hasAll([
+          'id',
+          'classId',
+          'className',
+          'vipName',
+          'investmentKz',
+          'dailyGainKz',
+          'total45DaysKz',
+          'durationDays',
+          'order',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'classId',
+          'className',
+          'vipName',
+          'investmentKz',
+          'dailyGainKz',
+          'total45DaysKz',
+          'durationDays',
+          'order',
+          'updatedAt'
+        ]) &&
+        data.id == planId &&
+        data.classId in ['primeira', 'segunda', 'terceira'] &&
+        data.className is string && data.className.size() >= 3 && data.className.size() <= 80 &&
+        data.vipName is string && data.vipName.size() >= 2 && data.vipName.size() <= 40 &&
+        data.investmentKz is number && data.investmentKz > 0 && data.investmentKz <= 50000000 &&
+        data.dailyGainKz is number && data.dailyGainKz > 0 && data.dailyGainKz <= 50000000 &&
+        data.total45DaysKz is number && data.total45DaysKz > 0 && data.total45DaysKz <= 500000000 &&
+        data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 365 &&
+        data.order is int && data.order >= 1 && data.order <= 50 &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidDailyTasksMap(dt) {
+      return dt is map &&
+        dt.keys().hasAll([
+          'trustedLocalDate',
+          'clicksToday',
+          'maxClicks',
+          'pendingTodayGainKz',
+          'creditedTodayGainKz',
+          'completedToday'
+        ]) &&
+        dt.keys().hasOnly([
+          'trustedLocalDate',
+          'clicksToday',
+          'maxClicks',
+          'pendingTodayGainKz',
+          'creditedTodayGainKz',
+          'completedToday',
+          'lastClickAtIso'
+        ]) &&
+        isIsoDate(dt.trustedLocalDate) &&
+        dt.clicksToday is int && dt.clicksToday >= 0 && dt.clicksToday <= 3 &&
+        dt.maxClicks is int && dt.maxClicks == 3 &&
+        dt.pendingTodayGainKz is number && dt.pendingTodayGainKz >= 0 &&
+        dt.creditedTodayGainKz is number && dt.creditedTodayGainKz >= 0 &&
+        dt.completedToday is bool &&
+        (!('lastClickAtIso' in dt) || (dt.lastClickAtIso is string && dt.lastClickAtIso.size() <= 64));
+    }
+
+    function isValidUserAccount(data, userId) {
+      return isValidId(userId) &&
+        data.keys().hasAll([
+          'id',
+          'fullName',
+          'email',
+          'phone',
+          'createdAtIso',
+          'tzOffsetMinutes',
+          'walletAvailableKz',
+          'totalSimulatedGainsKz',
+          'activeVirtualInvestmentKz',
+          'activePlansCount',
+          'completedPlansCount',
+          'dailyTasks',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'fullName',
+          'email',
+          'phone',
+          'createdAtIso',
+          'tzOffsetMinutes',
+          'walletAvailableKz',
+          'totalSimulatedGainsKz',
+          'activeVirtualInvestmentKz',
+          'activePlansCount',
+          'completedPlansCount',
+          'dailyTasks',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id == userId &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.phone is string && data.phone.size() <= 40 &&
+        data.createdAtIso is string && data.createdAtIso.size() <= 64 &&
+        data.tzOffsetMinutes is int && data.tzOffsetMinutes >= -840 && data.tzOffsetMinutes <= 720 &&
+        data.walletAvailableKz is number && data.walletAvailableKz >= 0 &&
+        data.totalSimulatedGainsKz is number && data.totalSimulatedGainsKz >= 0 &&
+        data.activeVirtualInvestmentKz is number && data.activeVirtualInvestmentKz >= 0 &&
+        data.activePlansCount is int && data.activePlansCount >= 0 &&
+        data.completedPlansCount is int && data.completedPlansCount >= 0 &&
+        isValidDailyTasksMap(data.dailyTasks) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidUserVipPlan(data, userId, planInstanceId) {
+      return isValidId(userId) &&
+        isValidId(planInstanceId) &&
+        planInstanceId.size() >= 3 &&
+        data.keys().hasAll([
+          'instanceId',
+          'userId',
+          'planId',
+          'classId',
+          'className',
+          'vipName',
+          'investmentKz',
+          'dailyGainKz',
+          'total45DaysKz',
+          'durationDays',
+          'activatedAtIso',
+          'activatedLocalDate',
+          'countedDates',
+          'accumulatedGainKz',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'instanceId',
+          'userId',
+          'planId',
+          'classId',
+          'className',
+          'vipName',
+          'investmentKz',
+          'dailyGainKz',
+          'total45DaysKz',
+          'durationDays',
+          'activatedAtIso',
+          'activatedLocalDate',
+          'countedDates',
+          'accumulatedGainKz',
+          'status',
+          'completedAtIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.instanceId == planInstanceId &&
+        data.userId == userId &&
+        isValidId(data.planId) && data.planId.size() >= 3 && data.planId.size() <= 64 &&
+        data.classId in ['primeira', 'segunda', 'terceira'] &&
+        data.className is string && data.className.size() >= 3 && data.className.size() <= 80 &&
+        data.vipName is string && data.vipName.size() >= 2 && data.vipName.size() <= 40 &&
+        data.investmentKz is number && data.investmentKz > 0 &&
+        data.dailyGainKz is number && data.dailyGainKz > 0 &&
+        data.total45DaysKz is number && data.total45DaysKz > 0 &&
+        data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 365 &&
+        data.activatedAtIso is string && data.activatedAtIso.size() <= 64 &&
+        isIsoDate(data.activatedLocalDate) &&
+        data.countedDates is list && data.countedDates.size() <= 45 &&
+        (data.countedDates.size() == 0 || (data.countedDates[0] is string && data.countedDates[0].size() == 10)) &&
+        data.accumulatedGainKz is number && data.accumulatedGainKz >= 0 &&
+        data.status in ['ATIVO', 'CONCLUIDO'] &&
+        (!('completedAtIso' in data) || (data.completedAtIso is string && data.completedAtIso.size() <= 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidActivityRecord(data, activityId) {
+      return isValidId(activityId) &&
+        activityId.size() >= 3 &&
+        data.keys().hasAll([
+          'id',
+          'userId',
+          'userEmail',
+          'date',
+          'time',
+          'timestampIso',
+          'type',
+          'typeLabel',
+          'vipLabel',
+          'amountKz',
+          'status',
+          'details',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'userId',
+          'userEmail',
+          'date',
+          'time',
+          'timestampIso',
+          'type',
+          'typeLabel',
+          'vipLabel',
+          'amountKz',
+          'status',
+          'details',
+          'receiptFileName',
+          'createdAt'
+        ]) &&
+        data.id == activityId &&
+        isValidId(data.userId) &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160 &&
+        isIsoDate(data.date) &&
+        isTimeHms(data.time) &&
+        data.timestampIso is string && data.timestampIso.size() <= 64 &&
+        data.type in [
+          'RECARGA',
+          'LEVANTAMENTO',
+          'ATIVACAO_VIP',
+          'TAREFA_CLIQUE',
+          'CREDITO_DIARIO',
+          'CONCLUSAO_PLANO'
+        ] &&
+        data.typeLabel is string && data.typeLabel.size() >= 2 && data.typeLabel.size() <= 100 &&
+        data.vipLabel is string && data.vipLabel.size() >= 2 && data.vipLabel.size() <= 100 &&
+        data.amountKz is number && data.amountKz >= 0 &&
+        data.status in ['CONCLUÍDO', 'REGISTADO', 'CREDITADO'] &&
+        data.details is string && data.details.size() >= 2 && data.details.size() <= 400 &&
+        (!('receiptFileName' in data) || (data.receiptFileName is string && data.receiptFileName.size() <= 160)) &&
+        data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
+    // -------------------------------------------------------------------------
+    // Phase 4: Hardened Collection Rules
+    // -------------------------------------------------------------------------
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidAdminMarker(incoming(), adminId) &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidAdminMarker(incoming(), adminId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isAdmin() && isValidId(adminId);
+    }
+
+    match /platform_config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(configId) && isValidPlatformConfig(incoming());
+      allow update: if isAdmin() && isValidId(configId) && isValidPlatformConfig(incoming());
+      allow delete: if isAdmin() && isValidId(configId);
+    }
+
+    match /platform_stats/{statId} {
+      allow get: if isValidId(statId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidId(statId) && isValidPlatformStats(incoming());
+      allow update: if isValidId(statId) && isSignedIn() && isValidPlatformStats(incoming()) && (
+        isAdmin() ||
+        (
+          statId == 'summary' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['totalUsers', 'updatedAt']) &&
+          incoming().totalUsers == existing().totalUsers + 1
+        ) ||
+        (
+          statId == 'summary' &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['totalWalletBalanceKz', 'updatedAt']) &&
+          incoming().totalWalletBalanceKz >= 0 &&
+          incoming().totalWalletBalanceKz - existing().totalWalletBalanceKz <= 50000000 &&
+          existing().totalWalletBalanceKz - incoming().totalWalletBalanceKz <= 50000000
+        ) ||
+        (
+          statId == 'summary' &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'totalActivePlans',
+            'totalCapitalInvestedKz',
+            'totalWalletBalanceKz',
+            'updatedAt'
+          ]) &&
+          incoming().totalActivePlans == existing().totalActivePlans + 1 &&
+          incoming().totalCapitalInvestedKz > existing().totalCapitalInvestedKz &&
+          incoming().totalCapitalInvestedKz - existing().totalCapitalInvestedKz <= 50000000 &&
+          incoming().totalWalletBalanceKz <= existing().totalWalletBalanceKz
+        ) ||
+        (
+          statId == 'summary' &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'totalTasksClicksLogged',
+            'totalGainsPaidKz',
+            'totalWalletBalanceKz',
+            'totalCreditsLogged',
+            'totalActivePlans',
+            'totalCompletedPlans',
+            'totalCapitalInvestedKz',
+            'updatedAt'
+          ]) &&
+          incoming().totalTasksClicksLogged >= existing().totalTasksClicksLogged &&
+          incoming().totalTasksClicksLogged <= existing().totalTasksClicksLogged + 1 &&
+          incoming().totalGainsPaidKz >= existing().totalGainsPaidKz &&
+          incoming().totalCreditsLogged >= existing().totalCreditsLogged &&
+          incoming().totalCompletedPlans >= existing().totalCompletedPlans
+        ) ||
+        (
+          statId == 'summary' &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'totalActivePlans',
+            'totalCompletedPlans',
+            'totalCapitalInvestedKz',
+            'updatedAt'
+          ]) &&
+          incoming().totalCompletedPlans >= existing().totalCompletedPlans &&
+          incoming().totalActivePlans <= existing().totalActivePlans &&
+          incoming().totalCapitalInvestedKz <= existing().totalCapitalInvestedKz
+        )
+      );
+      allow delete: if isAdmin() && isValidId(statId);
+    }
+
+    match /vip_classes/{classId} {
+      allow get: if isValidId(classId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidVipClass(incoming(), classId);
+      allow update: if isAdmin() && isValidVipClass(incoming(), classId);
+      allow delete: if isAdmin() && isValidId(classId);
+    }
+
+    match /vip_plans/{planId} {
+      allow get: if isValidId(planId);
+      allow list: if true;
+      allow create: if isAdmin() && isValidVipPlan(incoming(), planId);
+      allow update: if isAdmin() && isValidVipPlan(incoming(), planId);
+      allow delete: if isAdmin() && isValidId(planId);
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin() || (isSignedIn() && existing().id == request.auth.uid);
+
+      allow create: if isOwner(userId) &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().walletAvailableKz == 0 &&
+        incoming().totalSimulatedGainsKz == 0 &&
+        incoming().activeVirtualInvestmentKz == 0 &&
+        incoming().activePlansCount == 0 &&
+        incoming().completedPlansCount == 0;
+
+      allow update: if isSignedIn() &&
+        isValidUserAccount(incoming(), userId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().createdAtIso == existing().createdAtIso && (
+          isAdmin() ||
+          (
+            isOwner(userId) && (
+              // Action 1: Profile / timezone sync
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'tzOffsetMinutes', 'updatedAt'])
+              ) ||
+              // Action 2: Daily task reset on new calendar day
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['dailyTasks', 'updatedAt']) &&
+                incoming().dailyTasks.trustedLocalDate > existing().dailyTasks.trustedLocalDate &&
+                incoming().dailyTasks.clicksToday == 0 &&
+                incoming().dailyTasks.pendingTodayGainKz == 0 &&
+                incoming().dailyTasks.creditedTodayGainKz == 0 &&
+                incoming().dailyTasks.completedToday == false
+              ) ||
+              // Action 3: Wallet recharge
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['walletAvailableKz', 'updatedAt']) &&
+                incoming().walletAvailableKz > existing().walletAvailableKz &&
+                incoming().walletAvailableKz - existing().walletAvailableKz <= 50000000
+              ) ||
+              // Action 4: Wallet withdrawal
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['walletAvailableKz', 'updatedAt']) &&
+                incoming().walletAvailableKz < existing().walletAvailableKz &&
+                incoming().walletAvailableKz >= 0
+              ) ||
+              // Action 5: Activate VIP plan
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'walletAvailableKz',
+                  'activeVirtualInvestmentKz',
+                  'activePlansCount',
+                  'updatedAt'
+                ]) &&
+                incoming().walletAvailableKz < existing().walletAvailableKz &&
+                incoming().walletAvailableKz >= 0 &&
+                incoming().activeVirtualInvestmentKz > existing().activeVirtualInvestmentKz &&
+                incoming().activePlansCount == existing().activePlansCount + 1
+              ) ||
+              // Action 6: Daily task click (progress 1/3..3/3 & potential credit)
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'dailyTasks',
+                  'walletAvailableKz',
+                  'totalSimulatedGainsKz',
+                  'activeVirtualInvestmentKz',
+                  'activePlansCount',
+                  'completedPlansCount',
+                  'updatedAt'
+                ]) &&
+                (
+                  incoming().dailyTasks.clicksToday == existing().dailyTasks.clicksToday + 1 ||
+                  (
+                    incoming().dailyTasks.trustedLocalDate > existing().dailyTasks.trustedLocalDate &&
+                    incoming().dailyTasks.clicksToday == 1
+                  )
+                ) &&
+                incoming().walletAvailableKz >= existing().walletAvailableKz &&
+                incoming().totalSimulatedGainsKz >= existing().totalSimulatedGainsKz
+              ) ||
+              // Action 7: Sync concluded 45-day plans
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly([
+                  'activeVirtualInvestmentKz',
+                  'activePlansCount',
+                  'completedPlansCount',
+                  'updatedAt'
+                ]) &&
+                incoming().completedPlansCount > existing().completedPlansCount &&
+                incoming().activePlansCount < existing().activePlansCount &&
+                incoming().activeVirtualInvestmentKz <= existing().activeVirtualInvestmentKz
+              )
+            )
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+
+      // Subcollection: User VIP Plans
+      match /plans/{planInstanceId} {
+        allow get: if isValidId(userId) && isValidId(planInstanceId) && (isOwner(userId) || isAdmin());
+        allow list: if isAdmin() || (isOwner(userId) && existing().userId == request.auth.uid);
+
+        allow create: if isValidId(userId) &&
+          isValidId(planInstanceId) &&
+          isOwner(userId) &&
+          isValidUserVipPlan(incoming(), userId, planInstanceId) &&
+          userExists(userId) &&
+          incoming().createdAt == request.time &&
+          incoming().status == 'ATIVO' &&
+          incoming().accumulatedGainKz == 0 &&
+          incoming().countedDates.size() == 0 &&
+          exists(/databases/$(database)/documents/vip_plans/$(incoming().planId));
+
+        allow update: if isValidId(userId) &&
+          isValidId(planInstanceId) &&
+          isSignedIn() &&
+          isValidUserVipPlan(incoming(), userId, planInstanceId) &&
+          userExists(userId) &&
+          incoming().instanceId == existing().instanceId &&
+          incoming().userId == existing().userId &&
+          incoming().planId == existing().planId &&
+          incoming().createdAt == existing().createdAt && (
+            isAdmin() ||
+            (
+              isOwner(userId) &&
+              // Terminal state locking: once CONCLUIDO, cannot be mutated by user
+              existing().status == 'ATIVO' && (
+                (
+                  incoming().diff(existing()).affectedKeys().hasOnly([
+                    'countedDates',
+                    'accumulatedGainKz',
+                    'status',
+                    'completedAtIso',
+                    'updatedAt'
+                  ]) &&
+                  incoming().countedDates.size() >= existing().countedDates.size() &&
+                  incoming().accumulatedGainKz >= existing().accumulatedGainKz
+                ) ||
+                (
+                  incoming().diff(existing()).affectedKeys().hasOnly([
+                    'status',
+                    'completedAtIso',
+                    'updatedAt'
+                  ]) &&
+                  incoming().status == 'CONCLUIDO'
+                )
+              )
+            )
+          );
+
+        allow delete: if isAdmin() && isValidId(userId) && isValidId(planInstanceId);
+      }
+
+      // Subcollection: User Activity Ledger (append-only for users)
+      match /history/{activityId} {
+        allow get: if isValidId(userId) && isValidId(activityId) && (isOwner(userId) || isAdmin());
+        allow list: if isAdmin() || (isOwner(userId) && existing().userId == request.auth.uid);
+
+        allow create: if isValidId(userId) &&
+          isValidId(activityId) &&
+          isOwner(userId) &&
+          isValidActivityRecord(incoming(), activityId) &&
+          incoming().userId == userId &&
+          userExists(userId);
+
+        allow update: if isAdmin() && isValidId(userId) && isValidId(activityId) && isValidActivityRecord(incoming(), activityId);
+        allow delete: if isAdmin() && isValidId(userId) && isValidId(activityId);
+      }
+    }
+
+    // Root Global Activity Feed for Real-Time Admin Monitoring
+    match /global_activities/{activityId} {
+      allow get: if isValidId(activityId) && isAdmin();
+      allow list: if isAdmin();
+
+      // Pillar 7: Atomicity Guarantee — must synchronously match user's own history document
+      allow create: if isValidId(activityId) &&
+        isSignedIn() &&
+        isValidActivityRecord(incoming(), activityId) &&
+        incoming().userId == request.auth.uid &&
+        existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/history/$(activityId));
+
+      allow update: if isAdmin() && isValidId(activityId) && isValidActivityRecord(incoming(), activityId);
+      allow delete: if isAdmin() && isValidId(activityId);
+    }
+  }
+}
