@@ -23,7 +23,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const completedPlans = user.plans.filter((p) => p.status === 'CONCLUIDO');
   const howItWorksSteps = platformConfig?.howItWorksSteps ?? [];
   const platformPillars = platformConfig?.platformPillars ?? [];
-  const durationDays = platformConfig?.planDurationDays ?? 45;
+  const durationDays = platformConfig?.planDurationDays ?? 25;
+  const clicksRequired = platformConfig?.dailyTaskClicksRequired ?? 3;
 
   return (
     <div className="space-y-12">
@@ -65,7 +66,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <div className="w-16 h-px bg-[#B5A57D]/70" />
           <div className="space-y-1">
             <p
-              className="text-base sm:text-lg font-bold tracking-[0.18em] text-[#1C2127]"
+              className="text-base sm:text-lg font-bold tracking-[0.18em] text-[#9E7928]"
               style={{ fontFamily: 'var(--font-serif)' }}
             >
               {platformConfig?.brandName ?? 'LWEI INVEST'}
@@ -133,15 +134,19 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <div className="grid grid-cols-2 gap-4 pt-5 border-t border-white/10">
             <div>
               <span className="font-mono tabular-nums text-lg font-bold text-[#D2C29B] block">
-                10% ao dia
+                30% ao dia
               </span>
-              <span className="text-xs text-zinc-400">Rendimento sobre o plano</span>
+              <span className="text-xs text-zinc-400">
+                {clicksRequired} tarefas/dia · 10% por tarefa
+              </span>
             </div>
             <div>
               <span className="font-mono tabular-nums text-lg font-bold text-white block">
-                {durationDays * 10}% / {durationDays}d
+                {durationDays * 30}% / {durationDays}d
               </span>
-              <span className="text-xs text-zinc-400">Acumulado no ciclo</span>
+              <span className="text-xs text-zinc-400">
+                Acumulado ({durationDays * clicksRequired} tarefas)
+              </span>
             </div>
           </div>
         </div>
@@ -163,7 +168,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         </div>
       </section>
 
-      {/* 4. Active Plans & 45-Day Progress (when user has plans) */}
+      {/* 4. Active Plans & 25-Day Progress (when user has plans) */}
       {user.plans.length > 0 && (
         <section className="space-y-4">
           <div className="flex items-center justify-between gap-4">

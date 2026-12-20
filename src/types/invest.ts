@@ -91,9 +91,55 @@ export type ActivityType =
   | 'ATIVACAO_VIP'
   | 'TAREFA_CLIQUE'
   | 'CREDITO_DIARIO'
-  | 'CONCLUSAO_PLANO';
+  | 'CONCLUSAO_PLANO'
+  | 'BONUS_CONVITE'
+  | 'AJUSTE_ADMIN';
 
-export type OperationStatus = 'CONCLUÍDO' | 'REGISTADO' | 'CREDITADO';
+export type OperationStatus =
+  | 'CONCLUÍDO'
+  | 'REGISTADO'
+  | 'CREDITADO'
+  | 'PENDENTE'
+  | 'REJEITADO'
+  | 'ANULADO';
+
+export type AccountStatus = 'ATIVO' | 'SUSPENSO';
+export type WalletRequestType = 'DEPOSITO' | 'SAQUE';
+export type WalletRequestStatus = 'PENDENTE' | 'APROVADO' | 'REJEITADO';
+
+export interface WalletRequest {
+  id: string;
+  userId: string;
+  userEmail: string;
+  userName: string;
+  userPhone: string;
+  type: WalletRequestType;
+  amountKz: number;
+  feeKz: number;
+  netAmountKz: number;
+  method: string;
+  destination: string;
+  receiptFileName?: string;
+  receiptMimeType?: string;
+  hasReceiptFile?: boolean;
+  status: WalletRequestStatus;
+  date: string;
+  time: string;
+  timestampIso: string;
+  adminNote?: string;
+  reviewedByUid?: string;
+  reviewedByEmail?: string;
+  reviewedAtIso?: string;
+}
+
+export interface WalletReceiptDocument {
+  id: string;
+  userId: string;
+  fileName: string;
+  mimeType: string;
+  dataUrl: string;
+  sizeBytes: number;
+}
 
 export interface ActivityRecord {
   id: string;
@@ -121,11 +167,25 @@ export interface DailyTaskState {
   lastClickAtIso?: string;
 }
 
+export interface ReferralRecord {
+  invitedUid: string;
+  referrerUid: string;
+  invitedName: string;
+  invitedEmail: string;
+  joinedAtIso: string;
+  totalInvestedKz: number;
+  totalCommissionEarnedKz: number;
+  vipActivationsCount: number;
+  lastVipName?: string;
+  lastActivityIso?: string;
+}
+
 export interface UserAccountPublic {
   id: string;
   fullName: string;
   email: string;
   phone: string;
+  accountStatus: AccountStatus;
   createdAtIso: string;
   tzOffsetMinutes: number;
   walletAvailableKz: number;
@@ -133,6 +193,11 @@ export interface UserAccountPublic {
   activeVirtualInvestmentKz: number;
   activePlansCount?: number;
   completedPlansCount?: number;
+  referralCode: string;
+  referredByUid?: string;
+  referredByCode?: string;
+  referredCount: number;
+  referralEarningsKz: number;
   plans: UserVipPlan[];
   dailyTasks: DailyTaskState;
   history: ActivityRecord[];
@@ -143,6 +208,7 @@ export interface AdminUserSummary {
   fullName: string;
   email: string;
   phone: string;
+  accountStatus: AccountStatus;
   createdAtIso: string;
   walletAvailableKz: number;
   totalSimulatedGainsKz: number;
@@ -150,6 +216,9 @@ export interface AdminUserSummary {
   activePlansCount: number;
   completedPlansCount: number;
   tasksCompletedToday: number;
+  referralCode: string;
+  referredCount: number;
+  referralEarningsKz: number;
 }
 
 export interface AdminOverviewResponse {
@@ -167,6 +236,9 @@ export interface AdminOverviewResponse {
 
 export interface RechargeReceiptInfo {
   fileName: string;
+  mimeType: string;
+  dataUrl: string;
+  sizeBytes: number;
   reference?: string;
 }
 
@@ -175,6 +247,7 @@ export type AppRoute =
   | 'classes'
   | 'tarefas'
   | 'carteira'
+  | 'convidar'
   | 'historico'
   | 'perfil'
   | 'admin';

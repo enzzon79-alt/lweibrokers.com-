@@ -20,6 +20,7 @@ interface DailyTasksPageProps {
   }>;
   onNavigate: (route: AppRoute) => void;
   clicksRequired: number;
+  durationDays?: number;
 }
 
 export const DailyTasksPage: React.FC<DailyTasksPageProps> = ({
@@ -27,6 +28,7 @@ export const DailyTasksPage: React.FC<DailyTasksPageProps> = ({
   onTaskClick,
   onNavigate,
   clicksRequired,
+  durationDays = 25,
 }) => {
   const [spinning, setSpinning] = useState(false);
   const [rotationDeg, setRotationDeg] = useState(0);
@@ -123,7 +125,9 @@ export const DailyTasksPage: React.FC<DailyTasksPageProps> = ({
         </div>
         <div className="p-5 space-y-1">
           <p className="text-xs font-semibold text-[#8C7A52]">03. Renovação Diária</p>
-          <p className="text-sm font-bold text-[#1C2127]">Ciclo sincronizado de 45 dias</p>
+          <p className="text-sm font-bold text-[#1C2127]">
+            Ciclo sincronizado de {durationDays} dias ({durationDays * clicksRequired} tarefas)
+          </p>
           <p className="text-xs text-[#6E6A61] leading-relaxed">
             Após completar as {clicksRequired} tarefas, o botão fica bloqueado até ao dia seguinte do calendário.
           </p>

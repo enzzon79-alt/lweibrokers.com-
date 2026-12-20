@@ -32,12 +32,124 @@ interface WalletActionModalProps {
   withdrawFeeRate: number;
 }
 
-const QUICK_RECHARGE_AMOUNTS = [5000, 10000, 30000, 50000, 100000, 400000];
+const QUICK_RECHARGE_AMOUNTS = [10000, 15000, 20000, 30000, 50000, 100000];
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('Não foi possível ler o ficheiro selecionado.'));
+      }
+    };
+    reader.onerror = () => reject(new Error('Erro ao ler o comprovante selecionado.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Não foi possível processar a imagem do comprovante.'));
+    img.src = src;
+  });
+}
+
+function normalizeDataUrlBase64(dataUrl: string, targetMime: string): string {
+  const commaIdx = dataUrl.indexOf(',');
+  if (commaIdx === -1) return dataUrl;
+  const base64Part = dataUrl.slice(commaIdx + 1).replace(/\s+/g, '');
+  return `data:${targetMime};base64,${base64Part}`;
+}
+
+async function prepareReceiptUpload(file: File): Promise<RechargeReceiptInfo> {
+  const safeName = (file.name || '').trim().slice(0, 160) || 'comprovante';
+  const lowerName = safeName.toLowerCase();
+  const rawType = (file.type || '').toLowerCase();
+  const normalizedType = rawType === 'image/jpg' ? 'image/jpeg' : rawType;
+
+  if (normalizedType === 'application/pdf' || lowerName.endsWith('.pdf')) {
+    if (file.size > 500 * 1024) {
+      throw new Error(
+        'O PDF excede 500 KB. Envie um PDF até 500 KB ou uma captura de ecrã (imagem JPG/PNG).',
+      );
+    }
+    const rawPdfDataUrl = await readFileAsDataUrl(file);
+    const dataUrl = rawPdfDataUrl.startsWith('data:application/pdf;base64,')
+      ? rawPdfDataUrl
+      : normalizeDataUrlBase64(rawPdfDataUrl, 'application/pdf');
+    if (dataUrl.length > 740_000) {
+      throw new Error('O PDF excede o limite permitido. Utilize uma imagem do comprovante.');
+    }
+    return {
+      fileName: safeName,
+      mimeType: 'application/pdf',
+      dataUrl,
+      sizeBytes: dataUrl.length,
+    };
+  }
+
+  const looksLikeImageByExt = /\.(jpe?g|png|webp|gif|bmp|avif|jfif|heic|heif)$/i.test(lowerName);
+  if (!normalizedType.startsWith('image/') && !looksLikeImageByExt) {
+    throw new Error('Formato não suportado. Envie uma imagem (JPG, PNG, WEBP) ou PDF.');
+  }
+
+  const rawDataUrl = await readFileAsDataUrl(file);
+  const directMimes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+  if (rawDataUrl.length <= 280_000 && directMimes.includes(normalizedType)) {
+    const cleanDirectUrl = rawDataUrl.startsWith(`data:${normalizedType};base64,`)
+      ? rawDataUrl
+      : normalizeDataUrlBase64(rawDataUrl, normalizedType);
+    return {
+      fileName: safeName,
+      mimeType: normalizedType,
+      dataUrl: cleanDirectUrl,
+      sizeBytes: cleanDirectUrl.length,
+    };
+  }
+
+  const img = await loadImageElement(rawDataUrl);
+  const attempts: Array<{ maxDim: number; quality: number }> = [
+    { maxDim: 1280, quality: 0.78 },
+    { maxDim: 960, quality: 0.65 },
+    { maxDim: 760, quality: 0.55 },
+  ];
+
+  for (const attempt of attempts) {
+    const scale = Math.min(1, attempt.maxDim / Math.max(img.width, img.height, 1));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) break;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, 0, 0, width, height);
+    const compressed = canvas.toDataURL('image/jpeg', attempt.quality);
+    if (compressed.length <= 720_000) {
+      return {
+        fileName: safeName,
+        mimeType: 'image/jpeg',
+        dataUrl: compressed,
+        sizeBytes: compressed.length,
+      };
+    }
+  }
+
+  throw new Error(
+    'A imagem do comprovante é demasiado pesada. Envie uma captura de ecrã ou imagem mais leve.',
+  );
 }
 
 export const WalletActionModal: React.FC<WalletActionModalProps> = ({
@@ -60,6 +172,8 @@ export const WalletActionModal: React.FC<WalletActionModalProps> = ({
   const [pendingRechargeAmount, setPendingRechargeAmount] = useState<number>(0);
   const [progressWidth, setProgressWidth] = useState<number>(0);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [preparedReceipt, setPreparedReceipt] = useState<RechargeReceiptInfo | null>(null);
+  const [preparingReceipt, setPreparingReceipt] = useState(false);
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,28 +222,43 @@ export const WalletActionModal: React.FC<WalletActionModalProps> = ({
   const previewFeeKz = Math.round(validPreviewAmount * withdrawFeeRate * 100) / 100;
   const previewNetKz = Math.max(0, Math.round((validPreviewAmount - previewFeeKz) * 100) / 100);
 
-  const handleReceiptSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleReceiptSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
     setError(null);
     const file = e.target.files?.[0] ?? null;
+    e.target.value = '';
     if (!file) return;
 
     if (receiptPreviewUrl) {
       URL.revokeObjectURL(receiptPreviewUrl);
     }
 
+    setPreparingReceipt(true);
+    setPreparedReceipt(null);
     setReceiptFile(file);
-    if (file.type.startsWith('image/')) {
-      setReceiptPreviewUrl(URL.createObjectURL(file));
-    } else {
+    try {
+      const prepared = await prepareReceiptUpload(file);
+      setPreparedReceipt(prepared);
+      if (prepared.mimeType.startsWith('image/')) {
+        setReceiptPreviewUrl(prepared.dataUrl);
+      } else {
+        setReceiptPreviewUrl(null);
+      }
+    } catch (err) {
+      setReceiptFile(null);
+      setPreparedReceipt(null);
       setReceiptPreviewUrl(null);
+      setError(err instanceof Error ? err.message : 'Erro ao preparar o comprovante.');
+    } finally {
+      setPreparingReceipt(false);
     }
   };
 
   const handleClearReceipt = () => {
-    if (receiptPreviewUrl) {
+    if (receiptPreviewUrl && receiptPreviewUrl.startsWith('blob:')) {
       URL.revokeObjectURL(receiptPreviewUrl);
     }
     setReceiptFile(null);
+    setPreparedReceipt(null);
     setReceiptPreviewUrl(null);
   };
 
@@ -174,9 +303,9 @@ export const WalletActionModal: React.FC<WalletActionModalProps> = ({
       const netKz = Math.max(0, Math.round((rounded - feeKz) * 100) / 100);
       await onWithdraw(rounded, method, destination.trim());
       setDoneMsg(
-        `Levantamento de ${formatKz(rounded)} concluído. Taxa de ${feePercent}% (${formatKz(
+        `Pedido de saque de ${formatKz(rounded)} enviado para aprovação do administrador (valor reservado). Taxa de ${feePercent}% (${formatKz(
           feeKz,
-        )}) aplicada; valor líquido a receber: ${formatKz(netKz)}.`,
+        )}) aplicada; líquido a receber após aprovação: ${formatKz(netKz)}.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Operação não concluída.');
@@ -189,19 +318,21 @@ export const WalletActionModal: React.FC<WalletActionModalProps> = ({
     e.preventDefault();
     setError(null);
 
-    if (!receiptFile) {
+    if (preparingReceipt) {
+      setError('Aguarde a preparação do comprovante.');
+      return;
+    }
+
+    if (!receiptFile || !preparedReceipt) {
       setError('Coloque o comprovante de pagamento para continuar.');
       return;
     }
 
     setLoading(true);
     try {
-      const receipt: RechargeReceiptInfo = {
-        fileName: receiptFile.name,
-      };
-      await onRecharge(pendingRechargeAmount, method, receipt);
+      await onRecharge(pendingRechargeAmount, method, preparedReceipt);
       setDoneMsg(
-        `Recarga de ${formatKz(pendingRechargeAmount)} efetuada com sucesso com o comprovante "${receiptFile.name}".`,
+        `Pedido de depósito de ${formatKz(pendingRechargeAmount)} enviado com o comprovante "${preparedReceipt.fileName}". O administrador já pode visualizar o comprovante e aprovar o saldo.`,
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Operação não concluída.');
@@ -366,7 +497,9 @@ export const WalletActionModal: React.FC<WalletActionModalProps> = ({
                           {receiptFile.name}
                         </p>
                         <p className="text-[11px] text-[#6E6A61] font-mono">
-                          {formatBytes(receiptFile.size)}
+                          {preparingReceipt
+                            ? 'A preparar imagem para envio...'
+                            : `${formatBytes(receiptFile.size)} · Pronto para envio`}
                         </p>
                       </div>
                     </div>
@@ -390,7 +523,7 @@ export const WalletActionModal: React.FC<WalletActionModalProps> = ({
                   setError(null);
                   setRechargeStep('form');
                 }}
-                disabled={loading}
+                disabled={loading || preparingReceipt}
                 className="h-11 px-4 rounded-xl border border-[#C9BC9C] text-sm font-semibold text-[#8C7A52] hover:bg-[#FAF7F0] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
                 <ArrowLeft className="w-4 h-4" />
@@ -398,11 +531,17 @@ export const WalletActionModal: React.FC<WalletActionModalProps> = ({
               </button>
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || preparingReceipt || !preparedReceipt}
                 className="flex-1 h-11 rounded-xl bg-[#B5A57D] hover:bg-[#A39268] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                <span>{loading ? 'A enviar...' : 'Continuar'}</span>
-                {!loading && <ArrowRight className="w-4 h-4" />}
+                <span>
+                  {preparingReceipt
+                    ? 'A preparar...'
+                    : loading
+                      ? 'A enviar...'
+                      : 'Continuar'}
+                </span>
+                {!loading && !preparingReceipt && <ArrowRight className="w-4 h-4" />}
               </button>
             </div>
           </form>
@@ -553,10 +692,10 @@ export const WalletActionModal: React.FC<WalletActionModalProps> = ({
                 }`}
               >
                 {loading
-                  ? 'A processar...'
+                  ? 'A enviar...'
                   : isRecharge
-                    ? 'Confirmar Recarga'
-                    : 'Confirmar Levantamento'}
+                    ? 'Continuar para Comprovante'
+                    : 'Solicitar Saque'}
               </button>
             </div>
           </form>

@@ -8,6 +8,7 @@ import {
   Menu,
   ShieldCheck,
   User,
+  UserPlus,
   Wallet,
   X,
 } from 'lucide-react';
@@ -17,6 +18,7 @@ import { LweiLogo } from './LweiLogo.tsx';
 
 interface AppShellProps {
   user: UserAccountPublic;
+  isAdmin?: boolean;
   activeRoute: AppRoute;
   onNavigate: (route: AppRoute) => void;
   onLogout: () => void;
@@ -25,6 +27,7 @@ interface AppShellProps {
 
 export const AppShell: React.FC<AppShellProps> = ({
   user,
+  isAdmin = false,
   activeRoute,
   onNavigate,
   onLogout,
@@ -37,6 +40,7 @@ export const AppShell: React.FC<AppShellProps> = ({
     { id: 'classes', label: 'Classes VIP', icon: <Crown className="w-4 h-4" /> },
     { id: 'tarefas', label: 'Tarefas', icon: <Disc className="w-4 h-4" /> },
     { id: 'carteira', label: 'Carteira', icon: <Wallet className="w-4 h-4" /> },
+    { id: 'convidar', label: 'Convidar', icon: <UserPlus className="w-4 h-4" /> },
     { id: 'historico', label: 'Histórico', icon: <Clock className="w-4 h-4" /> },
     { id: 'perfil', label: 'Perfil', icon: <User className="w-4 h-4" /> },
   ];
@@ -82,7 +86,21 @@ export const AppShell: React.FC<AppShellProps> = ({
             })}
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 shrink-0">
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => handleNav('admin')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+                  activeRoute === 'admin'
+                    ? 'bg-[#161B24] text-[#D2C29B]'
+                    : 'bg-white border border-[#B5A379] text-[#1C2127] hover:bg-[#FAF7F0]'
+                }`}
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#8C7A52]" />
+                <span>Painel Adm</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleNav('carteira')}
@@ -117,6 +135,15 @@ export const AppShell: React.FC<AppShellProps> = ({
 
       {/* Main Content Container */}
       <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-7 sm:py-9 pb-24 lg:pb-12">
+        {user.accountStatus === 'SUSPENSO' && (
+          <div
+            role="alert"
+            className="mb-6 rounded-2xl border border-red-200 bg-red-50 p-4 text-xs sm:text-sm text-red-900"
+          >
+            <strong>Conta suspensa pela administração:</strong> Depósitos, saques, ativações VIP e
+            tarefas diárias encontram-se temporariamente bloqueados.
+          </div>
+        )}
         {children}
       </main>
 
@@ -169,7 +196,10 @@ export const AppShell: React.FC<AppShellProps> = ({
           type="button"
           onClick={() => setMobileDrawerOpen(true)}
           className={`flex flex-col items-center justify-center gap-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
-            activeRoute === 'historico' || activeRoute === 'perfil' || activeRoute === 'admin'
+            activeRoute === 'convidar' ||
+            activeRoute === 'historico' ||
+            activeRoute === 'perfil' ||
+            activeRoute === 'admin'
               ? 'text-[#8C7A52] font-semibold'
               : 'text-[#6E6A61] hover:text-[#1C2127]'
           }`}

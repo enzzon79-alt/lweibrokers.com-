@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Crown, Mail, Pencil, Phone, ShieldCheck, User } from 'lucide-react';
+import { Check, Crown, Mail, Pencil, Phone, ShieldCheck, User, UserPlus } from 'lucide-react';
 import { useFirebase } from '../contexts/FirebaseContext.tsx';
 import type { AppRoute, UserAccountPublic } from '../types/invest.ts';
 import {
@@ -207,28 +207,59 @@ export const ProfilePage: React.FC<ProfilePageProps> = ({
           )}
         </section>
 
-        <section className="lg:col-span-5 bg-white border border-[#C9BC9C] rounded-2xl p-6 flex flex-col justify-between gap-4 shadow-[0_2px_10px_rgba(28,33,39,0.03)]">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#8C7A52]">
-              <ShieldCheck className="w-4 h-4" />
-              <span>Administração</span>
+        <section className="lg:col-span-5 flex flex-col gap-4">
+          <div className="bg-white border border-[#C9BC9C] rounded-2xl p-6 flex flex-col justify-between gap-4 shadow-[0_2px_10px_rgba(28,33,39,0.03)]">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#8C7A52]">
+                <UserPlus className="w-4 h-4" />
+                <span>Convidar Amigos · 10%</span>
+              </div>
+              <div className="flex items-baseline justify-between gap-2">
+                <h2 className="font-display text-lg font-bold text-[#1C2127]">
+                  Código: <span className="font-mono text-[#9E7928]">{user.referralCode}</span>
+                </h2>
+                <span className="font-mono text-xs font-bold text-emerald-700">
+                  +{formatKz(user.referralEarningsKz)}
+                </span>
+              </div>
+              <p className="text-xs text-[#6E6A61] leading-relaxed">
+                {user.referredCount} amigo{user.referredCount === 1 ? '' : 's'} convidado
+                {user.referredCount === 1 ? '' : 's'}. Receba 10% sempre que ativarem um plano VIP.
+              </p>
             </div>
-            <h2 className="font-display text-lg font-bold text-[#1C2127]">
-              Estatísticas Gerais
-            </h2>
-            <p className="text-xs text-[#6E6A61] leading-relaxed">
-              Consulte as métricas globais da plataforma e gerencie o catálogo diretamente na base
-              de dados em tempo real.
-            </p>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('convidar')}
+              className="w-full h-11 rounded-xl bg-[#B5A57D] hover:bg-[#A39268] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+            >
+              Convidar Amigo e Ver Link
+            </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onNavigate('admin')}
-            className="w-full h-11 rounded-xl bg-[#B5A57D] hover:bg-[#A39268] text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
-          >
-            Aceder às Estatísticas Gerais
-          </button>
+          <div className="bg-white border border-[#E2DACB] rounded-2xl p-6 flex flex-col justify-between gap-4 shadow-[0_2px_10px_rgba(28,33,39,0.03)]">
+            <div className="space-y-2">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold text-[#8C7A52]">
+                <ShieldCheck className="w-4 h-4" />
+                <span>Administração</span>
+              </div>
+              <h2 className="font-display text-lg font-bold text-[#1C2127]">
+                Estatísticas Gerais
+              </h2>
+              <p className="text-xs text-[#6E6A61] leading-relaxed">
+                Consulte as métricas globais da plataforma e gerencie o catálogo diretamente na base
+                de dados em tempo real.
+              </p>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => onNavigate('admin')}
+              className="w-full h-11 rounded-xl border border-[#C9BC9C] bg-[#FAF7F0] hover:bg-[#EFE8D8] text-[#1C2127] text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+            >
+              Aceder às Estatísticas Gerais
+            </button>
+          </div>
         </section>
       </div>
 

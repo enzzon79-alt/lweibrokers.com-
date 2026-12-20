@@ -6,16 +6,24 @@ import {
   Clock,
   Crown,
   Disc,
+  Gift,
   Search,
   TrendingUp,
+  UserPlus,
   Wallet,
 } from 'lucide-react';
-import type { ActivityType, AppRoute, UserAccountPublic } from '../types/invest.ts';
+import type {
+  ActivityType,
+  AppRoute,
+  UserAccountPublic,
+  WalletRequest,
+} from '../types/invest.ts';
 import { formatDisplayDate, formatKz } from '../utils/format.ts';
 import type { WalletModalMode } from './WalletActionModal.tsx';
 
 interface WalletPageProps {
   user: UserAccountPublic;
+  walletRequests: WalletRequest[];
   onNavigate: (route: AppRoute) => void;
   onOpenWalletModal: (mode: WalletModalMode, suggestedAmountKz?: number) => void;
   minRechargeKz: number;
@@ -27,6 +35,7 @@ type WalletFilter = 'ALL' | ActivityType;
 
 export const WalletPage: React.FC<WalletPageProps> = ({
   user,
+  walletRequests,
   onNavigate,
   onOpenWalletModal,
   minRechargeKz,
@@ -49,13 +58,30 @@ export const WalletPage: React.FC<WalletPageProps> = ({
     let creditedKz = 0;
 
     for (const item of user.history) {
-      if (item.type === 'RECARGA') rechargedKz += item.amountKz;
-      else if (item.type === 'LEVANTAMENTO') withdrawnKz += item.amountKz;
-      else if (item.type === 'CREDITO_DIARIO') creditedKz += item.amountKz;
+      if (item.type === 'RECARGA' && (item.status === 'CREDITADO' || item.status === 'CONCLUÍDO')) {
+        rechargedKz += item.amountKz;
+      } else if (
+        item.type === 'LEVANTAMENTO' &&
+        item.status !== 'REJEITADO' &&
+        item.status !== 'ANULADO'
+      ) {
+        withdrawnKz += item.amountKz;
+      } else if (item.type === 'CREDITO_DIARIO' && item.status !== 'ANULADO') {
+        creditedKz += item.amountKz;
+      }
     }
 
     return { rechargedKz, withdrawnKz, creditedKz };
   }, [user.history]);
+
+  const pendingRequests = useMemo(
+    () => walletRequests.filter((r) => r.status === 'PENDENTE'),
+    [walletRequests],
+  );
+  const rejectedRequests = useMemo(
+    () => walletRequests.filter((r) => r.status === 'REJEITADO').slice(0, 5),
+    [walletRequests],
+  );
 
   const displayedRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -79,6 +105,8 @@ export const WalletPage: React.FC<WalletPageProps> = ({
       CREDITO_DIARIO: user.history.filter((h) => h.type === 'CREDITO_DIARIO').length,
       TAREFA_CLIQUE: user.history.filter((h) => h.type === 'TAREFA_CLIQUE').length,
       ATIVACAO_VIP: user.history.filter((h) => h.type === 'ATIVACAO_VIP').length,
+      BONUS_CONVITE: user.history.filter((h) => h.type === 'BONUS_CONVITE').length,
+      AJUSTE_ADMIN: user.history.filter((h) => h.type === 'AJUSTE_ADMIN').length,
     }),
     [user.history],
   );
@@ -101,14 +129,25 @@ export const WalletPage: React.FC<WalletPageProps> = ({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onNavigate('classes')}
-          className="h-10 px-4 rounded-xl border border-[#C9BC9C] bg-white text-[#8C7A52] hover:bg-[#FAF7F0] text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer self-start sm:self-auto"
-        >
-          <Crown className="w-4 h-4" />
-          <span>Ir para Classes</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+          <button
+            type="button"
+            onClick={() => onNavigate('convidar')}
+            className="h-10 px-4 rounded-xl bg-[#B5A57D] hover:bg-[#A39268] text-white text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>Convidar Amigo (10%)</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('classes')}
+            className="h-10 px-4 rounded-xl border border-[#C9BC9C] bg-white text-[#8C7A52] hover:bg-[#FAF7F0] text-xs font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Crown className="w-4 h-4" />
+            <span>Ir para Classes</span>
+          </button>
+        </div>
       </div>
 
       {/* Main 2-Zone Executive Wallet Grid */}
@@ -260,8 +299,114 @@ export const WalletPage: React.FC<WalletPageProps> = ({
               <ArrowRight className="w-3.5 h-3.5 text-[#8C7A52]" />
             </button>
           </div>
+
+          <div className="bg-white border border-[#C9BC9C] rounded-2xl px-5 py-4 flex items-center justify-between gap-4 shadow-[0_2px_10px_rgba(28,33,39,0.03)]">
+            <div className="min-w-0">
+              <p className="text-xs text-[#6E6A61] inline-flex items-center gap-1.5">
+                <Gift className="w-3.5 h-3.5 text-[#9E7928]" />
+                <span>Convites ({user.referredCount} amigo{user.referredCount === 1 ? '' : 's'}) · 10%</span>
+              </p>
+              <p className="font-mono tabular-nums text-base font-bold text-emerald-700 mt-0.5">
+                +{formatKz(user.referralEarningsKz)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onNavigate('convidar')}
+              className="h-9 px-3.5 rounded-xl bg-[#FAF7F0] border border-[#C9BC9C] hover:border-[#8C7A52] inline-flex items-center gap-1.5 text-xs font-semibold text-[#1C2127] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              <UserPlus className="w-3.5 h-3.5 text-[#8C7A52]" />
+              <span>Convidar</span>
+              <ArrowRight className="w-3.5 h-3.5 text-[#8C7A52]" />
+            </button>
+          </div>
         </div>
       </section>
+
+      {/* Pending Admin Approval Requests */}
+      {pendingRequests.length > 0 && (
+        <section className="bg-amber-50/70 border border-amber-200 rounded-2xl p-5 space-y-3">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-base font-bold text-[#1C2127]">
+                Pedidos a Aguardar Aprovação ({pendingRequests.length})
+              </h2>
+              <p className="text-xs text-[#6E6A61]">
+                Os seus pedidos de depósito e saque são processados pela administração em tempo real.
+              </p>
+            </div>
+          </div>
+
+          <div className="divide-y divide-amber-200/80 bg-white border border-amber-200/80 rounded-xl overflow-hidden">
+            {pendingRequests.map((req) => (
+              <div
+                key={req.id}
+                className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0">
+                  <p className="font-semibold text-[#1C2127]">
+                    {req.type === 'DEPOSITO' ? 'Depósito Pendente' : 'Saque Pendente'} · {req.method}
+                  </p>
+                  <p className="text-[#6E6A61] truncate">
+                    {formatDisplayDate(req.date)} · {req.time}
+                    {req.type === 'SAQUE' ? ` · Destino: ${req.destination}` : ''}
+                    {req.receiptFileName ? ` · Comprovante: ${req.receiptFileName}` : ''}
+                  </p>
+                </div>
+                <div className="text-left sm:text-right shrink-0">
+                  <p className="font-mono tabular-nums font-bold text-[#1C2127]">
+                    {formatKz(req.amountKz)}
+                  </p>
+                  <p className="font-mono text-[11px] font-semibold text-amber-700">PENDENTE</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Rejected Requests With Reason */}
+      {rejectedRequests.length > 0 && (
+        <section className="bg-red-50/70 border border-red-200 rounded-2xl p-5 space-y-3">
+          <div>
+            <h2 className="font-display text-base font-bold text-[#991B1B]">
+              Pedidos Rejeitados ({rejectedRequests.length})
+            </h2>
+            <p className="text-xs text-[#6E6A61]">
+              Consulte o motivo indicado pela administração para cada pedido rejeitado.
+            </p>
+          </div>
+
+          <div className="divide-y divide-red-200/80 bg-white border border-red-200/80 rounded-xl overflow-hidden">
+            {rejectedRequests.map((req) => (
+              <div
+                key={req.id}
+                className="px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+              >
+                <div className="min-w-0 space-y-0.5">
+                  <p className="font-semibold text-[#1C2127]">
+                    {req.type === 'DEPOSITO' ? 'Depósito Rejeitado' : 'Saque Rejeitado'} ·{' '}
+                    {req.method}
+                  </p>
+                  <p className="text-[#6E6A61] truncate">
+                    {formatDisplayDate(req.date)} · {req.time}
+                    {req.receiptFileName ? ` · Comprovante: ${req.receiptFileName}` : ''}
+                  </p>
+                  <p className="text-[#991B1B] font-medium">
+                    Motivo: {req.adminNote || 'Rejeitado pela administração.'}
+                  </p>
+                </div>
+                <div className="text-left sm:text-right shrink-0">
+                  <p className="font-mono tabular-nums font-bold text-[#991B1B]">
+                    {formatKz(req.amountKz)}
+                  </p>
+                  <p className="font-mono text-[11px] font-semibold text-[#991B1B]">REJEITADO</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Full Account & Wallet History Section */}
       <section className="space-y-4">
@@ -292,11 +437,13 @@ export const WalletPage: React.FC<WalletPageProps> = ({
           {(
             [
               { id: 'ALL', label: `Tudo (${counts.ALL})` },
-              { id: 'RECARGA', label: `Recargas (${counts.RECARGA})` },
-              { id: 'LEVANTAMENTO', label: `Levantamentos (${counts.LEVANTAMENTO})` },
+              { id: 'RECARGA', label: `Depósitos (${counts.RECARGA})` },
+              { id: 'LEVANTAMENTO', label: `Saques (${counts.LEVANTAMENTO})` },
               { id: 'CREDITO_DIARIO', label: `Créditos (${counts.CREDITO_DIARIO})` },
               { id: 'TAREFA_CLIQUE', label: `Tarefas (${counts.TAREFA_CLIQUE})` },
               { id: 'ATIVACAO_VIP', label: `Ativações (${counts.ATIVACAO_VIP})` },
+              { id: 'BONUS_CONVITE', label: `Convites (${counts.BONUS_CONVITE})` },
+              { id: 'AJUSTE_ADMIN', label: `Ajustes (${counts.AJUSTE_ADMIN})` },
             ] as Array<{ id: WalletFilter; label: string }>
           ).map((tab) => (
             <button
@@ -332,8 +479,20 @@ export const WalletPage: React.FC<WalletPageProps> = ({
           ) : (
             <div className="divide-y divide-[#EFE8D8]">
               {displayedRows.map((rec) => {
-                const isInflow = rec.type === 'CREDITO_DIARIO' || rec.type === 'RECARGA';
-                const isOutflow = rec.type === 'LEVANTAMENTO' || rec.type === 'ATIVACAO_VIP';
+                const isCredit =
+                  rec.status !== 'REJEITADO' &&
+                  rec.status !== 'ANULADO' &&
+                  rec.status !== 'PENDENTE' &&
+                  (rec.type === 'CREDITO_DIARIO' ||
+                    rec.type === 'RECARGA' ||
+                    rec.type === 'BONUS_CONVITE' ||
+                    (rec.type === 'AJUSTE_ADMIN' && rec.status === 'CREDITADO'));
+                const isDebit =
+                  rec.status !== 'REJEITADO' &&
+                  rec.status !== 'ANULADO' &&
+                  (rec.type === 'LEVANTAMENTO' ||
+                    rec.type === 'ATIVACAO_VIP' ||
+                    (rec.type === 'AJUSTE_ADMIN' && rec.status === 'CONCLUÍDO'));
                 return (
                   <div
                     key={rec.id}
@@ -342,12 +501,12 @@ export const WalletPage: React.FC<WalletPageProps> = ({
                     <div className="flex items-start sm:items-center gap-3.5 min-w-0">
                       <div
                         className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 sm:mt-0 ${
-                          isInflow
+                          isCredit
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                             : 'bg-[#FAF7F0] text-[#1C2127] border border-[#E2DACB]'
                         }`}
                       >
-                        {isInflow ? (
+                        {isCredit ? (
                           <ArrowDownLeft className="w-4 h-4" />
                         ) : (
                           <ArrowUpRight className="w-4 h-4" />
@@ -370,13 +529,27 @@ export const WalletPage: React.FC<WalletPageProps> = ({
                     <div className="text-right shrink-0">
                       <p
                         className={`font-mono tabular-nums text-sm font-bold ${
-                          isInflow ? 'text-emerald-700' : 'text-[#1C2127]'
+                          rec.status === 'REJEITADO' || rec.status === 'ANULADO'
+                            ? 'text-[#991B1B]'
+                            : rec.status === 'PENDENTE'
+                              ? 'text-amber-700'
+                              : isCredit
+                                ? 'text-emerald-700'
+                                : 'text-[#1C2127]'
                         }`}
                       >
-                        {isInflow ? '+' : isOutflow ? '-' : ''}
+                        {isCredit ? '+' : isDebit ? '-' : ''}
                         {formatKz(rec.amountKz)}
                       </p>
-                      <p className="font-mono text-[11px] font-medium text-[#8C7A52]">
+                      <p
+                        className={`font-mono text-[11px] font-medium ${
+                          rec.status === 'REJEITADO' || rec.status === 'ANULADO'
+                            ? 'text-[#991B1B]'
+                            : rec.status === 'PENDENTE'
+                              ? 'text-amber-700'
+                              : 'text-[#8C7A52]'
+                        }`}
+                      >
                         {rec.status}
                       </p>
                     </div>

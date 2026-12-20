@@ -36,7 +36,7 @@ export function computeClickGain(dailyGainKz: number, maxClicks = 3): number {
 }
 
 export function computePlanMetrics(plan: UserVipPlan, trustedLocalDate: string) {
-  const durationDays = Math.max(1, plan.durationDays || 45);
+  const durationDays = Math.max(1, plan.durationDays || 25);
   const activationDateMs = Date.parse(`${plan.activatedLocalDate}T00:00:00Z`);
   const currentDateMs = Date.parse(`${trustedLocalDate}T00:00:00Z`);
   const calendarDaysElapsed = Number.isFinite(activationDateMs) && Number.isFinite(currentDateMs)

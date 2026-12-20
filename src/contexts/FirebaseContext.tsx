@@ -20,33 +20,48 @@ import {
 } from 'firebase/firestore';
 import { OperationType, auth, db, googleProvider, handleFirestoreError } from '../firebase.ts';
 import {
+  ADMIN_EMAILS,
+  PRIMARY_ADMIN_UID,
   activateVipPlanInFirestore,
   adminPublishInitialCatalog,
+  adminSyncVipCatalogOnly,
+  bootstrapCatalogIfMissingInFirestore,
   checkIsAdminUser,
   ensureUserProfileExists,
   fetchPublicLandingBundle,
   getLocalDateTime,
   makeEmptyDailyTasks,
+  makeReferralCode,
   performDailyTaskClickInFirestore,
   rechargeWalletInFirestore,
   syncExpiredPlansIfNeeded,
   updateUserProfileInFirestore,
   withdrawWalletInFirestore,
 } from '../services/firestoreService.ts';
+import {
+  INITIAL_PLATFORM_CONFIG,
+  INITIAL_VIP_CLASSES,
+  INITIAL_VIP_PLANS,
+  REMOVED_VIP_PLAN_IDS,
+} from '../services/adminSeedTemplate.ts';
 import type {
+  AccountStatus,
   ActivityRecord,
   PlatformConfig,
   PlatformStats,
   RechargeReceiptInfo,
+  ReferralRecord,
   UserAccountPublic,
   UserVipPlan,
   VipClassDefinition,
   VipPlanDefinition,
+  WalletRequest,
 } from '../types/invest.ts';
 
 interface PendingProfileInfo {
   fullName: string;
   phone: string;
+  referralCode?: string;
 }
 
 interface FirebaseContextValue {
@@ -55,6 +70,10 @@ interface FirebaseContextValue {
   isAdmin: boolean;
   profileLoading: boolean;
   userAccount: UserAccountPublic | null;
+  walletRequests: WalletRequest[];
+  referrals: ReferralRecord[];
+  initialReferralCode: string;
+  setPendingReferralCode: (code: string) => void;
   platformConfig: PlatformConfig | null;
   platformStats: PlatformStats | null;
   vipClasses: VipClassDefinition[];
@@ -67,6 +86,7 @@ interface FirebaseContextValue {
     email: string,
     phone: string,
     password: string,
+    referralCode?: string,
   ) => Promise<void>;
   sendPasswordReset: (email: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -135,16 +155,35 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
   const [userPlans, setUserPlans] = useState<UserVipPlan[]>([]);
   const [userHistory, setUserHistory] = useState<ActivityRecord[]>([]);
+  const [walletRequests, setWalletRequests] = useState<WalletRequest[]>([]);
+  const [referrals, setReferrals] = useState<ReferralRecord[]>([]);
   const [profileLoading, setProfileLoading] = useState(false);
 
+  const initialReferralCode = useMemo(() => {
+    if (typeof window === 'undefined') return '';
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('ref') || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+  }, []);
+
   const pendingProfileRef = useRef<PendingProfileInfo | null>(null);
+  const pendingReferralCodeRef = useRef<string>(initialReferralCode);
   const ensuredUidRef = useRef<string | null>(null);
   const syncedPlanKeyRef = useRef<string | null>(null);
+  const catalogBootstrappedRef = useRef(false);
+  const catalogV2SyncedRef = useRef(false);
+  const [rawHasRemovedPlan, setRawHasRemovedPlan] = useState(false);
+  const [rawCatalogLoaded, setRawCatalogLoaded] = useState(false);
+
+  const setPendingReferralCode = useCallback((code: string) => {
+    pendingReferralCodeRef.current = code
+      .trim()
+      .toUpperCase()
+      .replace(/[^A-Z0-9_-]/g, '');
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (fbUser) => {
       setFirebaseUser(fbUser);
-      setAuthReady(true);
 
       if (!fbUser) {
         ensuredUidRef.current = null;
@@ -152,9 +191,19 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setUserDocData(null);
         setUserPlans([]);
         setUserHistory([]);
+        setWalletRequests([]);
+        setReferrals([]);
         setIsAdmin(false);
         setProfileLoading(false);
+      } else {
+        const email = (fbUser.email || '').toLowerCase();
+        const instantAdmin =
+          fbUser.uid === PRIMARY_ADMIN_UID ||
+          (fbUser.emailVerified && ADMIN_EMAILS.includes(email));
+        setIsAdmin(instantAdmin);
       }
+
+      setAuthReady(true);
     });
     return unsubscribe;
   }, []);
@@ -181,7 +230,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const uid = firebaseUser ? firebaseUser.uid : null;
 
-  // Authenticated real-time listeners (onSnapshot only when authReady && verified user)
+  // Authenticated real-time listeners (onSnapshot only when authReady && signed-in user)
   useEffect(() => {
     if (!authReady || !uid || !firebaseUser) return;
 
@@ -191,14 +240,26 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const pending = pendingProfileRef.current;
     if (ensuredUidRef.current !== uid) {
       ensuredUidRef.current = uid;
-      void ensureUserProfileExists(
-        firebaseUser,
-        new Date().getTimezoneOffset(),
-        pending?.fullName,
-        pending?.phone,
-      ).then(() => {
-        pendingProfileRef.current = null;
-      });
+      const bootstrapPromise = catalogBootstrappedRef.current
+        ? Promise.resolve()
+        : (() => {
+            catalogBootstrappedRef.current = true;
+            return bootstrapCatalogIfMissingInFirestore();
+          })();
+
+      void bootstrapPromise
+        .then(() =>
+          ensureUserProfileExists(
+            firebaseUser,
+            new Date().getTimezoneOffset(),
+            pending?.fullName,
+            pending?.phone,
+            pending?.referralCode || pendingReferralCodeRef.current,
+          ),
+        )
+        .then(() => {
+          pendingProfileRef.current = null;
+        });
     }
 
     void checkIsAdminUser(firebaseUser).then((adminStatus) => {
@@ -240,7 +301,13 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const unsubPlansCatalog = onSnapshot(
       query(collection(db, 'vip_plans'), orderBy('order', 'asc'), limit(50)),
       (snap) => {
-        setVipPlans(snap.docs.map((d) => d.data() as VipPlanDefinition));
+        const docs = snap.docs.map((d) => d.data() as VipPlanDefinition);
+        const removedSet = new Set<string>(REMOVED_VIP_PLAN_IDS);
+        setRawHasRemovedPlan(docs.some((p) => removedSet.has(p.id) || p.investmentKz === 5000));
+        setRawCatalogLoaded(true);
+        setVipPlans(
+          docs.filter((p) => !removedSet.has(p.id) && p.investmentKz !== 5000),
+        );
       },
       (error) => handleFirestoreError(error, OperationType.LIST, 'vip_plans'),
     );
@@ -252,11 +319,15 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const data = snap.data();
           const tz = typeof data.tzOffsetMinutes === 'number' ? data.tzOffsetMinutes : -60;
           const { localDate } = getLocalDateTime(tz);
+          const accountStatus: AccountStatus =
+            data.accountStatus === 'SUSPENSO' ? 'SUSPENSO' : 'ATIVO';
+
           setUserDocData({
             id: String(data.id || uid),
             fullName: String(data.fullName || 'Investidor LWEI'),
             email: String(data.email || firebaseUser.email || ''),
             phone: String(data.phone || ''),
+            accountStatus,
             createdAtIso: String(data.createdAtIso || new Date().toISOString()),
             tzOffsetMinutes: tz,
             walletAvailableKz: Number(data.walletAvailableKz || 0),
@@ -264,6 +335,11 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             activeVirtualInvestmentKz: Number(data.activeVirtualInvestmentKz || 0),
             activePlansCount: Number(data.activePlansCount || 0),
             completedPlansCount: Number(data.completedPlansCount || 0),
+            referralCode: String(data.referralCode || makeReferralCode(uid)),
+            referredByUid: typeof data.referredByUid === 'string' ? data.referredByUid : '',
+            referredByCode: typeof data.referredByCode === 'string' ? data.referredByCode : '',
+            referredCount: Number(data.referredCount || 0),
+            referralEarningsKz: Number(data.referralEarningsKz || 0),
             dailyTasks:
               data.dailyTasks ||
               makeEmptyDailyTasks(localDate, platformConfig?.dailyTaskClicksRequired || 3),
@@ -296,6 +372,28 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       (error) => handleFirestoreError(error, OperationType.LIST, `users/${uid}/history`),
     );
 
+    const unsubUserReferrals = onSnapshot(
+      query(collection(db, 'users', uid, 'referrals'), where('referrerUid', '==', uid), limit(100)),
+      (snap) => {
+        const docs = snap.docs
+          .map((d) => d.data() as ReferralRecord)
+          .sort((a, b) => Date.parse(b.joinedAtIso) - Date.parse(a.joinedAtIso));
+        setReferrals(docs);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, `users/${uid}/referrals`),
+    );
+
+    const unsubWalletRequests = onSnapshot(
+      query(collection(db, 'wallet_requests'), where('userId', '==', uid), limit(50)),
+      (snap) => {
+        const docs = snap.docs
+          .map((d) => d.data() as WalletRequest)
+          .sort((a, b) => Date.parse(b.timestampIso) - Date.parse(a.timestampIso));
+        setWalletRequests(docs);
+      },
+      (error) => handleFirestoreError(error, OperationType.LIST, 'wallet_requests'),
+    );
+
     return () => {
       cancelled = true;
       unsubConfig();
@@ -305,6 +403,8 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       unsubUserDoc();
       unsubUserPlans();
       unsubUserHistory();
+      unsubUserReferrals();
+      unsubWalletRequests();
     };
   }, [authReady, uid, firebaseUser]);
 
@@ -322,7 +422,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, [userDocData, userPlans, userHistory]);
 
-  // Synchronize expired 45-day plans once per local date (strictly outside onSnapshot)
+  // Synchronize expired 25-day plans once per local date (strictly outside onSnapshot)
   useEffect(() => {
     if (!userAccount || userAccount.plans.length === 0) return;
     const syncKey = `${userAccount.id}:${userAccount.dailyTasks.trustedLocalDate}:${userAccount.plans.length}`;
@@ -330,6 +430,68 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     syncedPlanKeyRef.current = syncKey;
     void syncExpiredPlansIfNeeded(userAccount);
   }, [userAccount]);
+
+  // One-time auto-migration when admin connects if Firestore still holds the old 45-day / 5.000 Kz catalog
+  const catalogNeedsV2Migration = useMemo(() => {
+    if (!rawCatalogLoaded) return false;
+    if (rawHasRemovedPlan) return true;
+    if (platformConfig && platformConfig.planDurationDays !== 25) return true;
+    const firstClass = vipClasses.find((c) => c.id === 'primeira');
+    if (firstClass && (firstClass.rangeLabel.includes('5.000') || firstClass.subtitle.includes('45'))) {
+      return true;
+    }
+    const vip2 = vipPlans.find((p) => p.id === 'primeira-vip-2');
+    if (!vip2 || vip2.durationDays !== 25 || vip2.dailyGainKz !== 3000 || vip2.total45DaysKz !== 75000) {
+      return true;
+    }
+    return vipPlans.some((p) => p.durationDays !== 25);
+  }, [rawCatalogLoaded, rawHasRemovedPlan, platformConfig, vipClasses, vipPlans]);
+
+  useEffect(() => {
+    if (!firebaseUser || !isAdmin || !catalogNeedsV2Migration || catalogV2SyncedRef.current) return;
+    catalogV2SyncedRef.current = true;
+    void adminSyncVipCatalogOnly().catch(() => {
+      catalogV2SyncedRef.current = false;
+    });
+  }, [firebaseUser, isAdmin, catalogNeedsV2Migration]);
+
+  // Ensure displayed config, classes, and plans reflect the updated 25-day catalog even before admin migrates Firestore
+  const effectivePlatformConfig = useMemo<PlatformConfig | null>(() => {
+    if (!platformConfig) return null;
+    if (platformConfig.planDurationDays !== 25) {
+      return {
+        ...platformConfig,
+        ...INITIAL_PLATFORM_CONFIG,
+      };
+    }
+    return platformConfig;
+  }, [platformConfig]);
+
+  const effectiveVipClasses = useMemo<VipClassDefinition[]>(() => {
+    if (vipClasses.length === 0) return [];
+    const hasOutdated = vipClasses.some(
+      (c) => c.rangeLabel.includes('5.000') || c.subtitle.includes('45'),
+    );
+    return hasOutdated ? INITIAL_VIP_CLASSES : vipClasses;
+  }, [vipClasses]);
+
+  const effectiveVipPlans = useMemo<VipPlanDefinition[]>(() => {
+    if (!rawCatalogLoaded) return [];
+    const removedSet = new Set<string>(REMOVED_VIP_PLAN_IDS);
+    const cleaned = vipPlans.filter((p) => !removedSet.has(p.id) && p.investmentKz !== 5000);
+    const hasOutdated =
+      cleaned.length === 0 ||
+      cleaned.some((p) => {
+        const expected = INITIAL_VIP_PLANS.find((sp) => sp.id === p.id);
+        if (!expected) return p.durationDays !== 25;
+        return (
+          p.durationDays !== expected.durationDays ||
+          p.dailyGainKz !== expected.dailyGainKz ||
+          p.total45DaysKz !== expected.total45DaysKz
+        );
+      });
+    return hasOutdated ? INITIAL_VIP_PLANS : cleaned;
+  }, [rawCatalogLoaded, vipPlans]);
 
   const loginWithGoogle = useCallback(async () => {
     try {
@@ -348,11 +510,19 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, []);
 
   const registerWithEmail = useCallback(
-    async (fullName: string, email: string, phone: string, password: string) => {
+    async (
+      fullName: string,
+      email: string,
+      phone: string,
+      password: string,
+      referralCode?: string,
+    ) => {
       try {
+        const cleanRef = (referralCode || pendingReferralCodeRef.current || '').trim().toUpperCase();
         pendingProfileRef.current = {
           fullName: fullName.trim(),
           phone: phone.trim(),
+          referralCode: cleanRef,
         };
         const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
         await updateProfile(cred.user, { displayName: fullName.trim() });
@@ -413,20 +583,20 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const activateVipPlan = useCallback(
     async (planId: string) => {
       if (!userAccount) throw new Error('Sessão não autenticada.');
-      const planDef = vipPlans.find((p) => p.id === planId);
+      const planDef = effectiveVipPlans.find((p) => p.id === planId);
       if (!planDef) {
         throw new Error('O plano VIP selecionado não foi encontrado na base de dados.');
       }
       await activateVipPlanInFirestore(userAccount, planDef);
     },
-    [userAccount, vipPlans],
+    [userAccount, effectiveVipPlans],
   );
 
   const performDailyTaskClick = useCallback(async () => {
     if (!userAccount) throw new Error('Sessão não autenticada.');
-    const clicksRequired = platformConfig?.dailyTaskClicksRequired ?? 3;
+    const clicksRequired = effectivePlatformConfig?.dailyTaskClicksRequired ?? 3;
     return performDailyTaskClickInFirestore(userAccount, clicksRequired);
-  }, [userAccount, platformConfig]);
+  }, [userAccount, effectivePlatformConfig]);
 
   const publishInitialCatalog = useCallback(async () => {
     if (!firebaseUser || !isAdmin) {
@@ -441,11 +611,15 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     isAdmin,
     profileLoading,
     userAccount,
-    platformConfig,
+    walletRequests,
+    referrals,
+    initialReferralCode,
+    setPendingReferralCode,
+    platformConfig: effectivePlatformConfig,
     platformStats,
-    vipClasses,
-    vipPlans,
-    catalogEmpty: vipClasses.length === 0 || vipPlans.length === 0,
+    vipClasses: effectiveVipClasses,
+    vipPlans: effectiveVipPlans,
+    catalogEmpty: effectiveVipClasses.length === 0 || effectiveVipPlans.length === 0,
     loginWithGoogle,
     loginWithEmail,
     registerWithEmail,

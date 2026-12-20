@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   TrendingUp,
   UserCheck,
+  UserPlus,
   X,
 } from 'lucide-react';
 import advisorBlueImg from '../assets/images/lwei_advisor_blue_1796537189246.jpg';
@@ -26,6 +27,8 @@ type AuthMode = 'login' | 'register';
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenAdminModal }) => {
   const {
+    initialReferralCode,
+    setPendingReferralCode,
     platformConfig,
     platformStats,
     loginWithGoogle,
@@ -34,7 +37,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenAdminModal }) => {
     sendPasswordReset,
   } = useFirebase();
 
-  const [screen, setScreen] = useState<'landing' | 'auth'>('landing');
+  const [screen, setScreen] = useState<'landing' | 'auth'>(
+    initialReferralCode ? 'auth' : 'landing',
+  );
   const [mode, setMode] = useState<AuthMode>('register');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,6 +55,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenAdminModal }) => {
   const [phone, setPhone] = useState('');
   const [regPassword, setRegPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [inviteCode, setInviteCode] = useState(initialReferralCode);
 
   const [forgotOpen, setForgotOpen] = useState(false);
   const [resetEmail, setResetEmail] = useState('');
@@ -136,7 +142,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenAdminModal }) => {
 
     setLoading(true);
     try {
-      await registerWithEmail(fullName.trim(), regEmail.trim(), phone.trim(), regPassword);
+      await registerWithEmail(
+        fullName.trim(),
+        regEmail.trim(),
+        phone.trim(),
+        regPassword,
+        inviteCode.trim(),
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Erro ao criar conta.');
     } finally {
@@ -174,7 +186,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenAdminModal }) => {
   const totalUsersCount = platformStats?.totalUsers ?? 0;
   const totalCustodyKz =
     (platformStats?.totalCapitalInvestedKz ?? 0) + (platformStats?.totalWalletBalanceKz ?? 0);
-  const durationDays = platformConfig?.planDurationDays ?? 45;
+  const durationDays = platformConfig?.planDurationDays ?? 25;
   const clicksRequired = platformConfig?.dailyTaskClicksRequired ?? 3;
 
   if (screen === 'auth') {
@@ -443,6 +455,30 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onOpenAdminModal }) => {
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         placeholder="Repetir senha"
                         className="w-full h-11 px-4 bg-[#FAF7F0] border border-[#E2DACB] rounded-xl text-sm text-[#1C2127] placeholder:text-[#8E8A82] focus:outline-none focus:border-[#B5A379]"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      className="block text-xs font-semibold text-[#1C2127]"
+                      htmlFor="reg-invite"
+                    >
+                      Código de convite (opcional)
+                    </label>
+                    <div className="relative">
+                      <UserPlus className="w-4 h-4 text-[#8C7A52] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                      <input
+                        id="reg-invite"
+                        type="text"
+                        value={inviteCode}
+                        onChange={(e) => {
+                          const next = e.target.value.toUpperCase().replace(/[^A-Z0-9_-]/g, '');
+                          setInviteCode(next);
+                          setPendingReferralCode(next);
+                        }}
+                        placeholder="Ex.: LWEI-XXXXXXXX"
+                        className="w-full h-11 pl-10 pr-4 bg-[#FAF7F0] border border-[#E2DACB] rounded-xl font-mono text-sm text-[#1C2127] placeholder:text-[#8E8A82] placeholder:font-sans focus:outline-none focus:border-[#B5A379]"
                       />
                     </div>
                   </div>

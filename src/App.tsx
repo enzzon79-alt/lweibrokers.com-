@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AdminPanel } from './components/AdminPanel.tsx';
 import { AppShell } from './components/AppShell.tsx';
 import { AuthScreen } from './components/AuthScreen.tsx';
 import { DailyTasksPage } from './components/DailyTasksPage.tsx';
 import { DashboardPage } from './components/DashboardPage.tsx';
 import { HistoryPage } from './components/HistoryPage.tsx';
+import { InviteFriendsPage } from './components/InviteFriendsPage.tsx';
 import { ProfilePage } from './components/ProfilePage.tsx';
 import { VipClassesSection } from './components/VipClassesSection.tsx';
 import {
@@ -19,8 +20,11 @@ export default function App() {
   const {
     authReady,
     firebaseUser,
+    isAdmin,
     profileLoading,
     userAccount,
+    walletRequests,
+    referrals,
     platformConfig,
     vipClasses,
     vipPlans,
@@ -31,13 +35,39 @@ export default function App() {
     performDailyTaskClick,
   } = useFirebase();
 
-  const [activeRoute, setActiveRoute] = useState<AppRoute>('inicio');
+  const [activeRoute, setActiveRoute] = useState<AppRoute>('carteira');
   const [selectedClassId, setSelectedClassId] = useState<VipClassId | null>(null);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [walletModal, setWalletModal] = useState<{
     mode: WalletModalMode;
     suggestedAmountKz?: number;
   } | null>(null);
+
+  const prevUidRef = useRef<string | null>(null);
+  const adminAutoRoutedUidRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    const nextUid = firebaseUser?.uid ?? null;
+    if (!prevUidRef.current && nextUid) {
+      setSelectedClassId(null);
+      setAdminModalOpen(false);
+      if (isAdmin) {
+        adminAutoRoutedUidRef.current = nextUid;
+        setActiveRoute('admin');
+      } else {
+        setActiveRoute('carteira');
+      }
+    } else if (nextUid && isAdmin && adminAutoRoutedUidRef.current !== nextUid) {
+      adminAutoRoutedUidRef.current = nextUid;
+      setAdminModalOpen(false);
+      setActiveRoute('admin');
+    }
+
+    if (!nextUid) {
+      adminAutoRoutedUidRef.current = null;
+    }
+    prevUidRef.current = nextUid;
+  }, [firebaseUser?.uid, isAdmin]);
 
   const handleNavigate = (route: AppRoute) => {
     setActiveRoute(route);
@@ -49,7 +79,7 @@ export default function App() {
 
   const handleLogout = async () => {
     await logout().catch(() => undefined);
-    setActiveRoute('inicio');
+    setActiveRoute('carteira');
     setSelectedClassId(null);
   };
 
@@ -57,7 +87,7 @@ export default function App() {
     return (
       <div className="min-h-screen lwei-canvas text-[#1C2127] flex flex-col items-center justify-center gap-3">
         <span
-          className="text-2xl font-bold tracking-tight"
+          className="text-2xl font-bold tracking-tight text-[#9E7928]"
           style={{ fontFamily: 'var(--font-serif)' }}
         >
           LWEI INVEST
@@ -81,6 +111,7 @@ export default function App() {
   return (
     <AppShell
       user={userAccount}
+      isAdmin={isAdmin}
       activeRoute={activeRoute}
       onNavigate={handleNavigate}
       onLogout={() => void handleLogout()}
@@ -112,12 +143,14 @@ export default function App() {
           clicksRequired={
             platformConfig?.dailyTaskClicksRequired ?? userAccount.dailyTasks.maxClicks ?? 3
           }
+          durationDays={platformConfig?.planDurationDays ?? 25}
         />
       )}
 
       {activeRoute === 'carteira' && (
         <WalletPage
           user={userAccount}
+          walletRequests={walletRequests}
           onNavigate={handleNavigate}
           onOpenWalletModal={(mode, suggestedAmountKz) =>
             setWalletModal({ mode, suggestedAmountKz })
@@ -125,6 +158,15 @@ export default function App() {
           minRechargeKz={platformConfig?.minRechargeKz ?? 500}
           minWithdrawKz={platformConfig?.minWithdrawKz ?? 700}
           withdrawFeeRate={platformConfig?.withdrawFeeRate ?? 0.15}
+        />
+      )}
+
+      {activeRoute === 'convidar' && (
+        <InviteFriendsPage
+          user={userAccount}
+          referrals={referrals}
+          vipPlans={vipPlans}
+          onNavigate={handleNavigate}
         />
       )}
 

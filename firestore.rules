@@ -31,9 +31,15 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerifiedUser() && (
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
-        request.auth.token.email == 'enzzon79@gmail.com'
+      return isSignedIn() && (
+        request.auth.uid == 'eret6PeLUQgJ9OlvA4f7ZObiUwl1' ||
+        (
+          isVerifiedUser() && (
+            exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+            request.auth.token.email == 'enzzon79@gmail.com' ||
+            request.auth.token.email == 'enzzon25@gmail.com'
+          )
+        )
       );
     }
 
@@ -250,6 +256,8 @@ service cloud.firestore {
           'fullName',
           'email',
           'phone',
+          'phoneStatus',
+          'accountStatus',
           'createdAtIso',
           'tzOffsetMinutes',
           'walletAvailableKz',
@@ -257,6 +265,11 @@ service cloud.firestore {
           'activeVirtualInvestmentKz',
           'activePlansCount',
           'completedPlansCount',
+          'referralCode',
+          'referredByUid',
+          'referredByCode',
+          'referredCount',
+          'referralEarningsKz',
           'dailyTasks',
           'createdAt',
           'updatedAt'
@@ -265,6 +278,8 @@ service cloud.firestore {
         data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
         data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
         data.phone is string && data.phone.size() <= 40 &&
+        (!('phoneStatus' in data) || data.phoneStatus in ['PENDENTE', 'APROVADO', 'REJEITADO']) &&
+        (!('accountStatus' in data) || data.accountStatus in ['ATIVO', 'SUSPENSO']) &&
         data.createdAtIso is string && data.createdAtIso.size() <= 64 &&
         data.tzOffsetMinutes is int && data.tzOffsetMinutes >= -840 && data.tzOffsetMinutes <= 720 &&
         data.walletAvailableKz is number && data.walletAvailableKz >= 0 &&
@@ -272,7 +287,175 @@ service cloud.firestore {
         data.activeVirtualInvestmentKz is number && data.activeVirtualInvestmentKz >= 0 &&
         data.activePlansCount is int && data.activePlansCount >= 0 &&
         data.completedPlansCount is int && data.completedPlansCount >= 0 &&
+        (!('referralCode' in data) || (data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 40)) &&
+        (!('referredByUid' in data) || (data.referredByUid is string && data.referredByUid.size() <= 128)) &&
+        (!('referredByCode' in data) || (data.referredByCode is string && data.referredByCode.size() <= 40)) &&
+        (!('referredCount' in data) || (data.referredCount is int && data.referredCount >= 0)) &&
+        (!('referralEarningsKz' in data) || (data.referralEarningsKz is number && data.referralEarningsKz >= 0)) &&
         isValidDailyTasksMap(data.dailyTasks) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidWalletRequest(data, requestId) {
+      return isValidId(requestId) &&
+        requestId.size() >= 3 &&
+        data.keys().hasAll([
+          'id',
+          'userId',
+          'userEmail',
+          'userName',
+          'userPhone',
+          'type',
+          'amountKz',
+          'feeKz',
+          'netAmountKz',
+          'method',
+          'destination',
+          'status',
+          'date',
+          'time',
+          'timestampIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'userId',
+          'userEmail',
+          'userName',
+          'userPhone',
+          'type',
+          'amountKz',
+          'feeKz',
+          'netAmountKz',
+          'method',
+          'destination',
+          'receiptFileName',
+          'receiptMimeType',
+          'hasReceiptFile',
+          'status',
+          'date',
+          'time',
+          'timestampIso',
+          'adminNote',
+          'reviewedByUid',
+          'reviewedByEmail',
+          'reviewedAtIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.id == requestId &&
+        isValidId(data.userId) &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 160 &&
+        data.userName is string && data.userName.size() >= 2 && data.userName.size() <= 120 &&
+        data.userPhone is string && data.userPhone.size() <= 40 &&
+        data.type in ['DEPOSITO', 'SAQUE'] &&
+        data.amountKz is number && data.amountKz >= 100 && data.amountKz <= 50000000 &&
+        data.feeKz is number && data.feeKz >= 0 && data.feeKz <= 50000000 &&
+        data.netAmountKz is number && data.netAmountKz >= 0 && data.netAmountKz <= 50000000 &&
+        data.method is string && data.method.size() >= 2 && data.method.size() <= 100 &&
+        data.destination is string && data.destination.size() >= 2 && data.destination.size() <= 160 &&
+        data.status in ['PENDENTE', 'APROVADO', 'REJEITADO'] &&
+        isIsoDate(data.date) &&
+        isTimeHms(data.time) &&
+        data.timestampIso is string && data.timestampIso.size() <= 64 &&
+        (!('receiptFileName' in data) || (data.receiptFileName is string && data.receiptFileName.size() <= 160)) &&
+        (!('receiptMimeType' in data) || (data.receiptMimeType is string && data.receiptMimeType.size() <= 80)) &&
+        (!('hasReceiptFile' in data) || data.hasReceiptFile is bool) &&
+        (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 300)) &&
+        (!('reviewedByUid' in data) || (data.reviewedByUid is string && data.reviewedByUid.size() <= 128)) &&
+        (!('reviewedByEmail' in data) || (data.reviewedByEmail is string && data.reviewedByEmail.size() <= 160)) &&
+        (!('reviewedAtIso' in data) || (data.reviewedAtIso is string && data.reviewedAtIso.size() <= 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        data.updatedAt == request.time;
+    }
+
+    function isValidWalletReceipt(data, requestId) {
+      return isValidId(requestId) &&
+        requestId.size() >= 3 &&
+        data.keys().hasAll([
+          'id',
+          'userId',
+          'fileName',
+          'mimeType',
+          'dataUrl',
+          'sizeBytes',
+          'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id',
+          'userId',
+          'fileName',
+          'mimeType',
+          'dataUrl',
+          'sizeBytes',
+          'createdAt'
+        ]) &&
+        data.id == requestId &&
+        isValidId(data.userId) &&
+        data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 160 &&
+        data.mimeType in ['image/jpeg', 'image/png', 'image/webp', 'image/gif', 'application/pdf'] &&
+        data.dataUrl is string && data.dataUrl.size() >= 20 && data.dataUrl.size() <= 750000 &&
+        data.dataUrl.matches('^data:(image/(jpeg|jpg|png|webp|gif)|application/pdf);base64,[A-Za-z0-9+/=]+$') &&
+        data.sizeBytes is int && data.sizeBytes >= 1 && data.sizeBytes <= 750000 &&
+        data.createdAt is timestamp &&
+        data.createdAt == request.time;
+    }
+
+    function isValidReferralCode(data, code) {
+      return isValidId(code) &&
+        code.size() >= 4 && code.size() <= 40 &&
+        data.keys().hasAll(['code', 'ownerUid', 'ownerName', 'createdAt']) &&
+        data.keys().hasOnly(['code', 'ownerUid', 'ownerName', 'createdAt']) &&
+        data.code == code &&
+        isValidId(data.ownerUid) &&
+        data.ownerName is string && data.ownerName.size() >= 2 && data.ownerName.size() <= 120 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidReferralRecord(data, referrerUid, invitedUid) {
+      return isValidId(referrerUid) &&
+        isValidId(invitedUid) &&
+        referrerUid != invitedUid &&
+        data.keys().hasAll([
+          'invitedUid',
+          'referrerUid',
+          'invitedName',
+          'invitedEmail',
+          'joinedAtIso',
+          'totalInvestedKz',
+          'totalCommissionEarnedKz',
+          'vipActivationsCount',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'invitedUid',
+          'referrerUid',
+          'invitedName',
+          'invitedEmail',
+          'joinedAtIso',
+          'totalInvestedKz',
+          'totalCommissionEarnedKz',
+          'vipActivationsCount',
+          'lastVipName',
+          'lastActivityIso',
+          'createdAt',
+          'updatedAt'
+        ]) &&
+        data.invitedUid == invitedUid &&
+        data.referrerUid == referrerUid &&
+        data.invitedName is string && data.invitedName.size() >= 2 && data.invitedName.size() <= 120 &&
+        data.invitedEmail is string && data.invitedEmail.size() >= 3 && data.invitedEmail.size() <= 160 &&
+        data.joinedAtIso is string && data.joinedAtIso.size() <= 64 &&
+        data.totalInvestedKz is number && data.totalInvestedKz >= 0 &&
+        data.totalCommissionEarnedKz is number && data.totalCommissionEarnedKz >= 0 &&
+        data.vipActivationsCount is int && data.vipActivationsCount >= 0 &&
+        (!('lastVipName' in data) || (data.lastVipName is string && data.lastVipName.size() <= 120)) &&
+        (!('lastActivityIso' in data) || (data.lastActivityIso is string && data.lastActivityIso.size() <= 64)) &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp &&
         data.updatedAt == request.time;
@@ -389,15 +572,17 @@ service cloud.firestore {
           'ATIVACAO_VIP',
           'TAREFA_CLIQUE',
           'CREDITO_DIARIO',
-          'CONCLUSAO_PLANO'
+          'CONCLUSAO_PLANO',
+          'BONUS_CONVITE',
+          'AJUSTE_ADMIN'
         ] &&
         data.typeLabel is string && data.typeLabel.size() >= 2 && data.typeLabel.size() <= 100 &&
         data.vipLabel is string && data.vipLabel.size() >= 2 && data.vipLabel.size() <= 100 &&
         data.amountKz is number && data.amountKz >= 0 &&
-        data.status in ['CONCLUÍDO', 'REGISTADO', 'CREDITADO'] &&
+        data.status in ['CONCLUÍDO', 'REGISTADO', 'CREDITADO', 'PENDENTE', 'REJEITADO', 'ANULADO'] &&
         data.details is string && data.details.size() >= 2 && data.details.size() <= 400 &&
         (!('receiptFileName' in data) || (data.receiptFileName is string && data.receiptFileName.size() <= 160)) &&
-        data.createdAt is timestamp && data.createdAt == request.time;
+        data.createdAt is timestamp;
     }
 
     // -------------------------------------------------------------------------
@@ -419,7 +604,9 @@ service cloud.firestore {
     match /platform_config/{configId} {
       allow get: if isValidId(configId);
       allow list: if true;
-      allow create: if isAdmin() && isValidId(configId) && isValidPlatformConfig(incoming());
+      allow create: if (isAdmin() || (isSignedIn() && configId == 'settings')) &&
+        isValidId(configId) &&
+        isValidPlatformConfig(incoming());
       allow update: if isAdmin() && isValidId(configId) && isValidPlatformConfig(incoming());
       allow delete: if isAdmin() && isValidId(configId);
     }
@@ -427,7 +614,9 @@ service cloud.firestore {
     match /platform_stats/{statId} {
       allow get: if isValidId(statId);
       allow list: if true;
-      allow create: if isAdmin() && isValidId(statId) && isValidPlatformStats(incoming());
+      allow create: if (isAdmin() || (isSignedIn() && statId == 'summary')) &&
+        isValidId(statId) &&
+        isValidPlatformStats(incoming());
       allow update: if isValidId(statId) && isSignedIn() && isValidPlatformStats(incoming()) && (
         isAdmin() ||
         (
@@ -448,12 +637,15 @@ service cloud.firestore {
             'totalActivePlans',
             'totalCapitalInvestedKz',
             'totalWalletBalanceKz',
+            'totalGainsPaidKz',
+            'totalCreditsLogged',
             'updatedAt'
           ]) &&
           incoming().totalActivePlans == existing().totalActivePlans + 1 &&
           incoming().totalCapitalInvestedKz > existing().totalCapitalInvestedKz &&
           incoming().totalCapitalInvestedKz - existing().totalCapitalInvestedKz <= 50000000 &&
-          incoming().totalWalletBalanceKz <= existing().totalWalletBalanceKz
+          incoming().totalGainsPaidKz >= existing().totalGainsPaidKz &&
+          incoming().totalCreditsLogged >= existing().totalCreditsLogged
         ) ||
         (
           statId == 'summary' &&
@@ -492,7 +684,7 @@ service cloud.firestore {
     match /vip_classes/{classId} {
       allow get: if isValidId(classId);
       allow list: if true;
-      allow create: if isAdmin() && isValidVipClass(incoming(), classId);
+      allow create: if isSignedIn() && isValidVipClass(incoming(), classId);
       allow update: if isAdmin() && isValidVipClass(incoming(), classId);
       allow delete: if isAdmin() && isValidId(classId);
     }
@@ -500,9 +692,66 @@ service cloud.firestore {
     match /vip_plans/{planId} {
       allow get: if isValidId(planId);
       allow list: if true;
-      allow create: if isAdmin() && isValidVipPlan(incoming(), planId);
+      allow create: if isSignedIn() && isValidVipPlan(incoming(), planId) && (
+        isAdmin() ||
+        planId in [
+          'primeira-vip-2', 'primeira-vip-3', 'primeira-vip-4', 'primeira-vip-5',
+          'segunda-vip-1', 'segunda-vip-2', 'segunda-vip-3', 'segunda-vip-4', 'segunda-vip-5',
+          'terceira-vip-1', 'terceira-vip-2', 'terceira-vip-3', 'terceira-vip-4'
+        ]
+      );
       allow update: if isAdmin() && isValidVipPlan(incoming(), planId);
       allow delete: if isAdmin() && isValidId(planId);
+    }
+
+    match /referral_codes/{code} {
+      allow get: if isValidId(code);
+      allow list: if isAdmin();
+      allow create: if isSignedIn() &&
+        isValidReferralCode(incoming(), code) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() && isValidReferralCode(incoming(), code);
+      allow delete: if isAdmin() && isValidId(code);
+    }
+
+    match /wallet_requests/{requestId} {
+      allow get: if isValidId(requestId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isValidId(requestId) &&
+        isSignedIn() &&
+        isValidWalletRequest(incoming(), requestId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'PENDENTE' &&
+        incoming().createdAt == request.time &&
+        userExists(request.auth.uid) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('accountStatus', 'ATIVO') == 'ATIVO' &&
+        existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/history/$(requestId));
+
+      allow update: if isValidId(requestId) &&
+        isAdmin() &&
+        isValidWalletRequest(incoming(), requestId) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().type == existing().type &&
+        incoming().createdAt == existing().createdAt;
+
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
+
+    match /wallet_receipts/{requestId} {
+      allow get: if isValidId(requestId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
+      allow list: if isAdmin();
+
+      allow create: if isValidId(requestId) &&
+        isSignedIn() &&
+        isValidWalletReceipt(incoming(), requestId) &&
+        incoming().userId == request.auth.uid &&
+        existsAfter(/databases/$(database)/documents/wallet_requests/$(requestId));
+
+      allow update: if false;
+      allow delete: if isValidId(requestId) && isAdmin();
     }
 
     match /users/{userId} {
@@ -516,7 +765,15 @@ service cloud.firestore {
         incoming().totalSimulatedGainsKz == 0 &&
         incoming().activeVirtualInvestmentKz == 0 &&
         incoming().activePlansCount == 0 &&
-        incoming().completedPlansCount == 0;
+        incoming().completedPlansCount == 0 &&
+        (!('phoneStatus' in incoming()) || incoming().phoneStatus == 'PENDENTE') &&
+        (!('accountStatus' in incoming()) || incoming().accountStatus == 'ATIVO') &&
+        (!('referredCount' in incoming()) || incoming().referredCount == 0) &&
+        (!('referralEarningsKz' in incoming()) || incoming().referralEarningsKz == 0) &&
+        (!('referredByUid' in incoming()) || (
+          incoming().referredByUid != userId &&
+          (incoming().referredByUid == '' || userExists(incoming().referredByUid))
+        ));
 
       allow update: if isSignedIn() &&
         isValidUserAccount(incoming(), userId) &&
@@ -526,9 +783,21 @@ service cloud.firestore {
           isAdmin() ||
           (
             isOwner(userId) && (
-              // Action 1: Profile / timezone sync
+              // Action 1: Profile / timezone sync (phone changes reset phoneStatus to PENDENTE)
               (
-                incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'tzOffsetMinutes', 'updatedAt'])
+                incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'phoneStatus', 'tzOffsetMinutes', 'updatedAt']) &&
+                (
+                  !('phoneStatus' in incoming()) ||
+                  incoming().phoneStatus == existing().get('phoneStatus', 'PENDENTE') ||
+                  (incoming().phone != existing().phone && incoming().phoneStatus == 'PENDENTE')
+                )
+              ) ||
+              // Action 1b: One-time referral code initialization for legacy accounts
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['referralCode', 'referredCount', 'referralEarningsKz', 'updatedAt']) &&
+                !('referralCode' in existing()) &&
+                incoming().referredCount == existing().get('referredCount', 0) &&
+                incoming().referralEarningsKz == existing().get('referralEarningsKz', 0)
               ) ||
               // Action 2: Daily task reset on new calendar day
               (
@@ -539,20 +808,16 @@ service cloud.firestore {
                 incoming().dailyTasks.creditedTodayGainKz == 0 &&
                 incoming().dailyTasks.completedToday == false
               ) ||
-              // Action 3: Wallet recharge
+              // Action 4: Wallet withdrawal escrow reservation (requires Admin approval to finalize; deposits strictly require Admin approval)
               (
-                incoming().diff(existing()).affectedKeys().hasOnly(['walletAvailableKz', 'updatedAt']) &&
-                incoming().walletAvailableKz > existing().walletAvailableKz &&
-                incoming().walletAvailableKz - existing().walletAvailableKz <= 50000000
-              ) ||
-              // Action 4: Wallet withdrawal
-              (
+                existing().get('accountStatus', 'ATIVO') == 'ATIVO' &&
                 incoming().diff(existing()).affectedKeys().hasOnly(['walletAvailableKz', 'updatedAt']) &&
                 incoming().walletAvailableKz < existing().walletAvailableKz &&
                 incoming().walletAvailableKz >= 0
               ) ||
               // Action 5: Activate VIP plan
               (
+                existing().get('accountStatus', 'ATIVO') == 'ATIVO' &&
                 incoming().diff(existing()).affectedKeys().hasOnly([
                   'walletAvailableKz',
                   'activeVirtualInvestmentKz',
@@ -566,6 +831,7 @@ service cloud.firestore {
               ) ||
               // Action 6: Daily task click (progress 1/3..3/3 & potential credit)
               (
+                existing().get('accountStatus', 'ATIVO') == 'ATIVO' &&
                 incoming().diff(existing()).affectedKeys().hasOnly([
                   'dailyTasks',
                   'walletAvailableKz',
@@ -598,6 +864,35 @@ service cloud.firestore {
                 incoming().activeVirtualInvestmentKz <= existing().activeVirtualInvestmentKz
               )
             )
+          ) ||
+          // Action 8: Cross-user referral count increment when invited friend registers
+          (
+            isSignedIn() &&
+            request.auth.uid != userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['referredCount', 'updatedAt']) &&
+            incoming().referredCount == existing().get('referredCount', 0) + 1 &&
+            existsAfter(/databases/$(database)/documents/users/$(userId)/referrals/$(request.auth.uid)) &&
+            getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.referredByUid == userId
+          ) ||
+          // Action 9: Cross-user 10% VIP referral commission credit
+          (
+            isSignedIn() &&
+            request.auth.uid != userId &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('referredByUid', '') == userId &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'walletAvailableKz',
+              'totalSimulatedGainsKz',
+              'referralEarningsKz',
+              'updatedAt'
+            ]) &&
+            incoming().walletAvailableKz > existing().walletAvailableKz &&
+            incoming().walletAvailableKz - existing().walletAvailableKz <= 5000000 &&
+            incoming().totalSimulatedGainsKz > existing().totalSimulatedGainsKz &&
+            incoming().referralEarningsKz > existing().get('referralEarningsKz', 0) &&
+            (incoming().walletAvailableKz - existing().walletAvailableKz) - (incoming().totalSimulatedGainsKz - existing().totalSimulatedGainsKz) <= 0.01 &&
+            (incoming().totalSimulatedGainsKz - existing().totalSimulatedGainsKz) - (incoming().walletAvailableKz - existing().walletAvailableKz) <= 0.01 &&
+            (incoming().walletAvailableKz - existing().walletAvailableKz) - (incoming().referralEarningsKz - existing().get('referralEarningsKz', 0)) <= 0.01 &&
+            (incoming().referralEarningsKz - existing().get('referralEarningsKz', 0)) - (incoming().walletAvailableKz - existing().walletAvailableKz) <= 0.01
           )
         );
 
@@ -659,20 +954,77 @@ service cloud.firestore {
         allow delete: if isAdmin() && isValidId(userId) && isValidId(planInstanceId);
       }
 
-      // Subcollection: User Activity Ledger (append-only for users)
+      // Subcollection: User Activity Ledger (append-only for users, plus 10% invite commission credit from direct referrals)
       match /history/{activityId} {
         allow get: if isValidId(userId) && isValidId(activityId) && (isOwner(userId) || isAdmin());
         allow list: if isAdmin() || (isOwner(userId) && existing().userId == request.auth.uid);
 
         allow create: if isValidId(userId) &&
           isValidId(activityId) &&
-          isOwner(userId) &&
           isValidActivityRecord(incoming(), activityId) &&
+          incoming().createdAt == request.time &&
           incoming().userId == userId &&
-          userExists(userId);
+          userExists(userId) && (
+            isAdmin() ||
+            (isOwner(userId) && incoming().type != 'AJUSTE_ADMIN') ||
+            (
+              isSignedIn() &&
+              request.auth.uid != userId &&
+              incoming().type == 'BONUS_CONVITE' &&
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('referredByUid', '') == userId
+            )
+          );
 
-        allow update: if isAdmin() && isValidId(userId) && isValidId(activityId) && isValidActivityRecord(incoming(), activityId);
+        allow update: if isAdmin() &&
+          isValidId(userId) &&
+          isValidId(activityId) &&
+          isValidActivityRecord(incoming(), activityId) &&
+          incoming().id == existing().id &&
+          incoming().userId == existing().userId &&
+          incoming().createdAt == existing().createdAt;
         allow delete: if isAdmin() && isValidId(userId) && isValidId(activityId);
+      }
+
+      // Subcollection: Invited Friends & 10% Commission Ledger
+      match /referrals/{invitedUid} {
+        allow get: if isValidId(userId) && isValidId(invitedUid) && (
+          isOwner(userId) ||
+          (isSignedIn() && request.auth.uid == invitedUid) ||
+          isAdmin()
+        );
+        allow list: if isAdmin() || (isOwner(userId) && existing().referrerUid == request.auth.uid);
+
+        allow create: if isValidId(userId) &&
+          isValidId(invitedUid) &&
+          isSignedIn() &&
+          request.auth.uid == invitedUid &&
+          request.auth.uid != userId &&
+          userExists(userId) &&
+          isValidReferralRecord(incoming(), userId, invitedUid) &&
+          incoming().createdAt == request.time &&
+          incoming().totalInvestedKz == 0 &&
+          incoming().totalCommissionEarnedKz == 0 &&
+          incoming().vipActivationsCount == 0;
+
+        allow update: if isValidId(userId) &&
+          isValidId(invitedUid) &&
+          isSignedIn() &&
+          isValidReferralRecord(incoming(), userId, invitedUid) &&
+          incoming().createdAt == existing().createdAt && (
+            isAdmin() ||
+            (
+              request.auth.uid == invitedUid &&
+              request.auth.uid != userId &&
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('referredByUid', '') == userId &&
+              incoming().referrerUid == existing().referrerUid &&
+              incoming().invitedUid == existing().invitedUid &&
+              incoming().totalInvestedKz > existing().totalInvestedKz &&
+              incoming().totalCommissionEarnedKz > existing().totalCommissionEarnedKz &&
+              incoming().vipActivationsCount == existing().vipActivationsCount + 1
+            )
+          );
+
+        allow delete: if isAdmin() && isValidId(userId) && isValidId(invitedUid);
       }
     }
 
@@ -681,14 +1033,30 @@ service cloud.firestore {
       allow get: if isValidId(activityId) && isAdmin();
       allow list: if isAdmin();
 
-      // Pillar 7: Atomicity Guarantee — must synchronously match user's own history document
+      // Pillar 7: Atomicity Guarantee — must synchronously match target user's history document
       allow create: if isValidId(activityId) &&
         isSignedIn() &&
         isValidActivityRecord(incoming(), activityId) &&
-        incoming().userId == request.auth.uid &&
-        existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/history/$(activityId));
+        incoming().createdAt == request.time && (
+          isAdmin() ||
+          (
+            incoming().userId == request.auth.uid &&
+            incoming().type != 'AJUSTE_ADMIN' &&
+            existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/history/$(activityId))
+          ) ||
+          (
+            incoming().type == 'BONUS_CONVITE' &&
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('referredByUid', '') == incoming().userId &&
+            existsAfter(/databases/$(database)/documents/users/$(incoming().userId)/history/$(activityId))
+          )
+        );
 
-      allow update: if isAdmin() && isValidId(activityId) && isValidActivityRecord(incoming(), activityId);
+      allow update: if isAdmin() &&
+        isValidId(activityId) &&
+        isValidActivityRecord(incoming(), activityId) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt;
       allow delete: if isAdmin() && isValidId(activityId);
     }
   }

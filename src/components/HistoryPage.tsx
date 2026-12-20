@@ -30,11 +30,13 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user, onNavigate }) =>
 
   const filterTabs: Array<{ id: FilterType; label: string }> = [
     { id: 'ALL', label: 'Tudo' },
-    { id: 'RECARGA', label: 'Recargas' },
-    { id: 'LEVANTAMENTO', label: 'Levantamentos' },
+    { id: 'RECARGA', label: 'Depósitos' },
+    { id: 'LEVANTAMENTO', label: 'Saques' },
     { id: 'CREDITO_DIARIO', label: 'Créditos' },
     { id: 'TAREFA_CLIQUE', label: 'Tarefas' },
     { id: 'ATIVACAO_VIP', label: 'Ativações' },
+    { id: 'BONUS_CONVITE', label: 'Convites (10%)' },
+    { id: 'AJUSTE_ADMIN', label: 'Ajustes' },
   ];
 
   const summaryTotals = useMemo(() => {
@@ -42,9 +44,21 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user, onNavigate }) =>
     let creditedKz = 0;
     let withdrawnKz = 0;
     for (const item of user.history) {
-      if (item.type === 'RECARGA') rechargedKz += item.amountKz;
-      else if (item.type === 'CREDITO_DIARIO') creditedKz += item.amountKz;
-      else if (item.type === 'LEVANTAMENTO') withdrawnKz += item.amountKz;
+      if (item.type === 'RECARGA' && (item.status === 'CREDITADO' || item.status === 'CONCLUÍDO')) {
+        rechargedKz += item.amountKz;
+      } else if (
+        (item.type === 'CREDITO_DIARIO' || item.type === 'BONUS_CONVITE') &&
+        item.status !== 'ANULADO' &&
+        item.status !== 'REJEITADO'
+      ) {
+        creditedKz += item.amountKz;
+      } else if (
+        item.type === 'LEVANTAMENTO' &&
+        item.status !== 'REJEITADO' &&
+        item.status !== 'ANULADO'
+      ) {
+        withdrawnKz += item.amountKz;
+      }
     }
     return {
       totalCount: user.history.length,
@@ -96,7 +110,7 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user, onNavigate }) =>
           </span>
         </div>
         <div className="p-4 sm:p-5 space-y-1">
-          <span className="text-xs text-[#6E6A61] block">Créditos Diários</span>
+          <span className="text-xs text-[#6E6A61] block">Créditos e Bónus</span>
           <span className="font-mono tabular-nums text-lg font-bold text-emerald-700">
             {formatKz(summaryTotals.creditedKz)}
           </span>
@@ -159,9 +173,20 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user, onNavigate }) =>
               </thead>
               <tbody className="divide-y divide-[#EFE8D8]">
                 {filtered.map((item) => {
-                  const isInflow = item.type === 'CREDITO_DIARIO' || item.type === 'RECARGA';
+                  const isInflow =
+                    item.status !== 'REJEITADO' &&
+                    item.status !== 'ANULADO' &&
+                    item.status !== 'PENDENTE' &&
+                    (item.type === 'CREDITO_DIARIO' ||
+                      item.type === 'RECARGA' ||
+                      item.type === 'BONUS_CONVITE' ||
+                      (item.type === 'AJUSTE_ADMIN' && item.status === 'CREDITADO'));
                   const isOutflow =
-                    item.type === 'LEVANTAMENTO' || item.type === 'ATIVACAO_VIP';
+                    item.status !== 'REJEITADO' &&
+                    item.status !== 'ANULADO' &&
+                    (item.type === 'LEVANTAMENTO' ||
+                      item.type === 'ATIVACAO_VIP' ||
+                      (item.type === 'AJUSTE_ADMIN' && item.status === 'CONCLUÍDO'));
                   return (
                     <tr key={item.id} className="hover:bg-[#FAF7F0]/60">
                       <td className="py-3.5 px-4 font-mono tabular-nums text-xs text-[#1C2127] whitespace-nowrap">
@@ -181,7 +206,13 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user, onNavigate }) =>
                       </td>
                       <td
                         className={`py-3.5 px-4 font-mono tabular-nums text-right font-semibold whitespace-nowrap ${
-                          isInflow ? 'text-emerald-700' : 'text-[#1C2127]'
+                          item.status === 'REJEITADO' || item.status === 'ANULADO'
+                            ? 'text-[#991B1B]'
+                            : item.status === 'PENDENTE'
+                              ? 'text-amber-700'
+                              : isInflow
+                                ? 'text-emerald-700'
+                                : 'text-[#1C2127]'
                         }`}
                       >
                         {isInflow ? '+' : isOutflow ? '-' : ''}
@@ -191,9 +222,13 @@ export const HistoryPage: React.FC<HistoryPageProps> = ({ user, onNavigate }) =>
                         className={`py-3.5 px-4 text-right font-mono text-xs font-semibold whitespace-nowrap ${
                           item.status === 'CREDITADO'
                             ? 'text-emerald-700'
-                            : item.status === 'CONCLUÍDO'
-                              ? 'text-[#8C7A52]'
-                              : 'text-[#5A564E]'
+                            : item.status === 'PENDENTE'
+                              ? 'text-amber-700'
+                              : item.status === 'REJEITADO' || item.status === 'ANULADO'
+                                ? 'text-[#991B1B]'
+                                : item.status === 'CONCLUÍDO'
+                                  ? 'text-[#8C7A52]'
+                                  : 'text-[#5A564E]'
                         }`}
                       >
                         {item.status}
