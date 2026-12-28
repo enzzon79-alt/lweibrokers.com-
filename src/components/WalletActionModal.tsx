@@ -32,7 +32,7 @@ interface WalletActionModalProps {
   withdrawFeeRate: number;
 }
 
-const QUICK_RECHARGE_AMOUNTS = [10000, 15000, 20000, 30000, 50000, 100000];
+const QUICK_RECHARGE_AMOUNTS = [5000, 10000, 15000, 20000, 30000, 50000];
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;

@@ -67,10 +67,79 @@ const VipPlansTable: React.FC<VipPlansTableProps> = ({
         </div>
       )}
 
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[680px] text-left border-collapse">
+      {/* Vertical stacked list (no horizontal scroll) for mobile & narrow screens */}
+      <div className="lg:hidden divide-y divide-[#EFE8D8]">
+        {plans.map((plan) => {
+          const activeCount = user.plans.filter(
+            (p) => p.planId === plan.id && p.status === 'ATIVO',
+          ).length;
+          const perTaskGain = computeClickGain(plan.dailyGainKz, clicksRequired);
+
+          return (
+            <div key={plan.id} className="p-4 sm:p-5 space-y-3.5 hover:bg-[#FAF7F0]/60 transition-colors">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <span className="font-display text-lg font-bold text-[#1C2127]">
+                    {plan.vipName}
+                  </span>
+                  {activeCount > 0 && (
+                    <span className="text-xs font-mono font-semibold text-emerald-700">
+                      ({activeCount} ativo{activeCount > 1 ? 's' : ''})
+                    </span>
+                  )}
+                </div>
+                <span className="font-mono tabular-nums text-xs font-semibold text-[#8C7A52]">
+                  {plan.durationDays || durationDays} dias · {clicksRequired}/dia
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs sm:text-sm bg-[#FAF7F0] border border-[#EFE8D8] rounded-xl p-3.5">
+                <div>
+                  <span className="text-[11px] text-[#6E6A61] block">Valor do investimento</span>
+                  <span className="font-mono tabular-nums font-semibold text-[#1C2127]">
+                    {formatKz(plan.investmentKz)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-[#6E6A61] block">Ganho diário</span>
+                  <span className="font-mono tabular-nums font-semibold text-[#8C7A52]">
+                    {formatKz(plan.dailyGainKz)}/dia
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-[#6E6A61] block">Ganho por cada tarefa</span>
+                  <span className="font-mono tabular-nums text-[#1C2127]">
+                    {formatKz(perTaskGain)}/tarefa
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[11px] text-[#6E6A61] block">
+                    Total acumulado em {durationDays} dias
+                  </span>
+                  <span className="font-mono tabular-nums font-bold text-emerald-700">
+                    {formatKz(plan.total45DaysKz)}
+                  </span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onSelectPlan(plan)}
+                className="w-full h-10 bg-[#B5A57D] hover:bg-[#A39268] text-white text-xs sm:text-sm font-semibold rounded-xl inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <span>Escolher {plan.vipName}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+
+      {/* Structured 5-column table for wide desktop screens */}
+      <div className="hidden lg:block">
+        <table className="w-full text-left border-collapse">
           <thead>
-            <tr className="border-b border-[#E2DACB] bg-[#FBF9F4] text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-[#6E6A61]">
+            <tr className="border-b border-[#E2DACB] bg-[#FBF9F4] text-xs font-semibold uppercase tracking-wider text-[#6E6A61]">
               <th scope="col" className="px-5 py-3.5 whitespace-nowrap">
                 Nome do VIP
               </th>
@@ -544,7 +613,7 @@ export const VipClassesSection: React.FC<VipClassesSectionProps> = ({
               A sincronizar Classes e Planos VIP
             </h2>
             <p className="text-xs sm:text-sm text-[#6E6A61]">
-              As 3 Classes VIP e os 13 planos são carregados diretamente do Firestore em tempo real.
+              As 3 Classes VIP e os 14 planos são carregados diretamente do Firestore em tempo real.
             </p>
           </div>
           <button

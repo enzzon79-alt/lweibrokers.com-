@@ -13,6 +13,7 @@ import {
   FileText,
   Loader2,
   LogOut,
+  Minus,
   Plus,
   RefreshCw,
   Save,
@@ -22,6 +23,7 @@ import {
   ShieldCheck,
   Trash2,
   Users,
+  Wallet,
   X,
   XCircle,
 } from 'lucide-react';
@@ -29,7 +31,6 @@ import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestor
 import { useFirebase } from '../contexts/FirebaseContext.tsx';
 import { OperationType, db, handleFirestoreError } from '../firebase.ts';
 import {
-  adminAdjustUserBalance,
   adminAdjustUserBalanceDelta,
   adminDeleteMovementRecord,
   adminFetchUserMovementsAndPlans,
@@ -59,7 +60,7 @@ interface AdminViewProps {
   onCloseModal?: () => void;
 }
 
-type AdminTab = 'depositos' | 'saques' | 'utilizadores' | 'movimentos' | 'config';
+type AdminTab = 'depositos' | 'saques' | 'saldo' | 'utilizadores' | 'movimentos' | 'config';
 
 const ALL_STATUSES: OperationStatus[] = [
   'PENDENTE',
@@ -107,6 +108,13 @@ const WITHDRAW_REJECT_REASONS = [
   'Dados do destinatário inconsistentes',
   'Saldo insuficiente ou em verificação',
   'Pedido fora das regras operacionais',
+];
+
+const MOVEMENT_REJECT_REASONS = [
+  'Operação duplicada ou inconsistente',
+  'Comprovante ou dados não verificados',
+  'Violação das regras da plataforma',
+  'Cancelado por revisão administrativa',
 ];
 
 export const AdminPanel: React.FC<AdminViewProps> = ({ isModal = false, onCloseModal }) => {
@@ -157,11 +165,29 @@ export const AdminPanel: React.FC<AdminViewProps> = ({ isModal = false, onCloseM
   const [rejectReason, setRejectReason] = useState('');
   const [rejectError, setRejectError] = useState<string | null>(null);
 
+  // Mandatory rejection modal for any movement record
+  const [rejectModalMov, setRejectModalMov] = useState<ActivityRecord | null>(null);
+  const [movModalRejectReason, setMovModalRejectReason] = useState('');
+  const [movModalRejectError, setMovModalRejectError] = useState<string | null>(null);
+
+  // Dedicated add/remove balance modal (supports choosing any user)
+  const [balanceModalOpen, setBalanceModalOpen] = useState(false);
+  const [balanceModalUserId, setBalanceModalUserId] = useState<string>('');
+  const [balanceModalMode, setBalanceModalMode] = useState<'CREDIT' | 'DEBIT' | 'SET'>('CREDIT');
+  const [balanceModalAmount, setBalanceModalAmount] = useState('');
+  const [balanceModalReason, setBalanceModalReason] = useState('');
+  const [balanceModalError, setBalanceModalError] = useState<string | null>(null);
+
+  // Inline dedicated "Gerir Saldo" tab state
+  const [saldoTabUserId, setSaldoTabUserId] = useState<string>('');
+  const [saldoTabMode, setSaldoTabMode] = useState<'CREDIT' | 'DEBIT' | 'SET'>('CREDIT');
+  const [saldoTabAmount, setSaldoTabAmount] = useState('');
+  const [saldoTabReason, setSaldoTabReason] = useState('');
+  const [saldoTabError, setSaldoTabError] = useState<string | null>(null);
+
   // Users tab filters & inline edits
   const [userSearch, setUserSearch] = useState('');
   const [userAccountFilter, setUserAccountFilter] = useState<'ALL' | AccountStatus>('ALL');
-  const [editingBalanceId, setEditingBalanceId] = useState<string | null>(null);
-  const [balanceDraft, setBalanceDraft] = useState('');
   const [editingPhoneUserId, setEditingPhoneUserId] = useState<string | null>(null);
   const [phoneDraft, setPhoneDraft] = useState('');
 
@@ -755,26 +781,165 @@ export const AdminPanel: React.FC<AdminViewProps> = ({ isModal = false, onCloseM
     }
   };
 
-  const handleSaveUserBalance = async (userId: string) => {
-    const parsed = Number(balanceDraft);
-    if (!Number.isFinite(parsed) || parsed < 0) return;
+  const openBalanceModal = (
+    user: AdminUserSummary | null,
+    mode: 'CREDIT' | 'DEBIT' | 'SET',
+  ) => {
+    const resolvedUser = user ?? usersList[0] ?? null;
+    setBalanceModalUserId(resolvedUser?.id ?? '');
+    setBalanceModalMode(mode);
+    setBalanceModalAmount(
+      mode === 'SET' && resolvedUser ? String(resolvedUser.walletAvailableKz) : '',
+    );
+    setBalanceModalReason('');
+    setBalanceModalError(null);
+    setBalanceModalOpen(true);
+  };
+
+  const applyBalanceAdjustment = async (params: {
+    userId: string;
+    mode: 'CREDIT' | 'DEBIT' | 'SET';
+    amountStr: string;
+    reasonStr: string;
+    onError: (msg: string) => void;
+    onSuccess: () => void;
+  }) => {
+    const targetUser = usersById.get(params.userId);
+    if (!targetUser) {
+      params.onError('Selecione um utilizador válido.');
+      return;
+    }
+    const parsedAmount = Number(params.amountStr);
+    if (
+      !Number.isFinite(parsedAmount) ||
+      (params.mode === 'SET' ? parsedAmount < 0 : parsedAmount <= 0)
+    ) {
+      params.onError(
+        params.mode === 'SET'
+          ? 'Informe um valor de saldo válido (0 ou superior).'
+          : 'Informe um valor em Kz maior que zero.',
+      );
+      return;
+    }
+    if (params.mode === 'DEBIT' && parsedAmount > targetUser.walletAvailableKz) {
+      params.onError(
+        `O valor a remover não pode exceder o saldo atual (${formatKz(
+          targetUser.walletAvailableKz,
+        )}).`,
+      );
+      return;
+    }
+    const cleanReason = params.reasonStr.trim();
+    if (cleanReason.length < 3) {
+      params.onError('Indique o motivo do ajuste (mínimo 3 caracteres).');
+      return;
+    }
+
     setActionBusy(true);
     setActionMsg(null);
     try {
-      await adminAdjustUserBalance(
-        userId,
-        parsed,
-        'Ajuste direto de saldo pelo painel administrativo.',
-        firebaseUser?.email || 'enzzon79@gmail.com',
-      );
-      setEditingBalanceId(null);
-      setActionMsg({ type: 'ok', text: 'Saldo atualizado e movimentação registada no Firestore.' });
-      if (selectedUserId === userId) void loadUserMovements(userId);
-    } catch (err) {
-      setActionMsg({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Erro ao ajustar saldo.',
+      await adminAdjustUserBalanceDelta({
+        userId: targetUser.id,
+        mode: params.mode,
+        amountKz: parsedAmount,
+        reason: cleanReason,
+        adminEmail: firebaseUser?.email || 'enzzon79@gmail.com',
       });
+      const verb =
+        params.mode === 'CREDIT'
+          ? `adicionados ${formatKz(parsedAmount)} ao saldo de`
+          : params.mode === 'DEBIT'
+            ? `removidos ${formatKz(parsedAmount)} do saldo de`
+            : `saldo atualizado para ${formatKz(parsedAmount)} para`;
+      setActionMsg({
+        type: 'ok',
+        text: `${targetUser.fullName}: ${verb} com motivo registado.`,
+      });
+      if (selectedUserId === targetUser.id) void loadUserMovements(targetUser.id);
+      params.onSuccess();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao ajustar saldo.';
+      params.onError(msg);
+      setActionMsg({ type: 'err', text: msg });
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleSubmitBalanceModal = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBalanceModalError(null);
+    await applyBalanceAdjustment({
+      userId: balanceModalUserId,
+      mode: balanceModalMode,
+      amountStr: balanceModalAmount,
+      reasonStr: balanceModalReason,
+      onError: (msg) => setBalanceModalError(msg),
+      onSuccess: () => {
+        setBalanceModalOpen(false);
+        setBalanceModalAmount('');
+        setBalanceModalReason('');
+      },
+    });
+  };
+
+  const handleSubmitSaldoTab = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaldoTabError(null);
+    await applyBalanceAdjustment({
+      userId: saldoTabUserId || usersList[0]?.id || '',
+      mode: saldoTabMode,
+      amountStr: saldoTabAmount,
+      reasonStr: saldoTabReason,
+      onError: (msg) => setSaldoTabError(msg),
+      onSuccess: () => {
+        setSaldoTabAmount('');
+        setSaldoTabReason('');
+      },
+    });
+  };
+
+  const handleOpenRejectMovementModal = (mov: ActivityRecord) => {
+    setRejectModalMov(mov);
+    setMovModalRejectReason('');
+    setMovModalRejectError(null);
+  };
+
+  const handleConfirmRejectMovement = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!rejectModalMov) return;
+    const uid = rejectModalMov.userId || (selectedUserId !== 'ALL' ? selectedUserId : '');
+    if (!uid) {
+      setMovModalRejectError('Utilizador associado ao movimento não identificado.');
+      return;
+    }
+    const cleanReason = movModalRejectReason.trim();
+    if (cleanReason.length < 3) {
+      setMovModalRejectError('É obrigatório indicar o motivo da rejeição (mínimo 3 caracteres).');
+      return;
+    }
+    setActionBusy(true);
+    setActionMsg(null);
+    setMovModalRejectError(null);
+    try {
+      await adminUpdateMovementStatus({
+        userId: uid,
+        activityId: rejectModalMov.id,
+        newStatus: 'REJEITADO',
+        newDetails: rejectModalMov.details,
+        rejectionReason: cleanReason,
+      });
+      setRejectModalMov(null);
+      setMovModalRejectReason('');
+      setActionMsg({
+        type: 'ok',
+        text: 'Movimento rejeitado com motivo registado no histórico do utilizador e global.',
+      });
+      if (selectedUserId !== 'ALL') void loadUserMovements(selectedUserId);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Erro ao rejeitar movimento.';
+      setMovModalRejectError(msg);
+      setActionMsg({ type: 'err', text: msg });
     } finally {
       setActionBusy(false);
     }
@@ -1104,7 +1269,7 @@ export const AdminPanel: React.FC<AdminViewProps> = ({ isModal = false, onCloseM
       )}
 
       {/* Live Metrics Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4">
         <div className="bg-white border border-[#E2DACB] rounded-2xl p-4 sm:p-5 space-y-1">
           <span className="text-xs font-medium text-[#6E6A61]">Total de Usuários</span>
           <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-[#1C2127]">
@@ -1116,15 +1281,6 @@ export const AdminPanel: React.FC<AdminViewProps> = ({ isModal = false, onCloseM
           </span>
         </div>
         <div className="bg-white border border-[#E2DACB] rounded-2xl p-4 sm:p-5 space-y-1">
-          <span className="text-xs font-medium text-[#6E6A61]">Total de VIPs Activos</span>
-          <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-[#8C7A52]">
-            {liveMetrics.totalActivePlans}
-          </p>
-          <span className="text-xs text-[#8E8A82] block">
-            {liveMetrics.totalCompletedPlans} concluídos · {formatKz(liveMetrics.totalVirtualInvestedKz)}
-          </span>
-        </div>
-        <div className="bg-white border border-[#E2DACB] rounded-2xl p-4 sm:p-5 space-y-1">
           <span className="text-xs font-medium text-[#6E6A61]">Depósitos e Saques Pendentes</span>
           <p className="font-mono tabular-nums text-2xl sm:text-3xl font-bold text-amber-700">
             {pendingDepositsCount + pendingWithdrawsCount}
@@ -1133,15 +1289,28 @@ export const AdminPanel: React.FC<AdminViewProps> = ({ isModal = false, onCloseM
             {pendingDepositsCount} depósitos · {pendingWithdrawsCount} saques
           </span>
         </div>
-        <div className="bg-white border border-[#E2DACB] rounded-2xl p-4 sm:p-5 space-y-1">
-          <span className="text-xs font-medium text-[#6E6A61]">Saldo em Carteiras</span>
-          <p className="font-mono tabular-nums text-xl sm:text-2xl font-bold text-emerald-700">
-            {formatKz(liveMetrics.totalWalletBalanceKz)}
-          </p>
-          <span className="text-xs text-[#8E8A82] block">
-            {formatKz(liveMetrics.totalSimulatedGainsPaidKz)} em ganhos
-          </span>
-        </div>
+      </div>
+
+      {/* Quick Balance Action Bar — always visible on every tab */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <button
+          type="button"
+          disabled={actionBusy || usersList.length === 0}
+          onClick={() => openBalanceModal(null, 'CREDIT')}
+          className="h-11 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm"
+        >
+          <Plus className="w-4 h-4" />
+          <span>Adicionar Saldo</span>
+        </button>
+        <button
+          type="button"
+          disabled={actionBusy || usersList.length === 0}
+          onClick={() => openBalanceModal(null, 'DEBIT')}
+          className="h-11 px-4 rounded-xl bg-[#991B1B] hover:bg-[#7F1D1D] disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer shadow-sm"
+        >
+          <Minus className="w-4 h-4" />
+          <span>Remover Saldo</span>
+        </button>
       </div>
 
       {/* Navigation Tabs */}
@@ -1163,6 +1332,11 @@ export const AdminPanel: React.FC<AdminViewProps> = ({ isModal = false, onCloseM
                   ? `Saques (${pendingWithdrawsCount})`
                   : `Saques (${allWithdraws.length})`,
               icon: ArrowUpRight,
+            },
+            {
+              id: 'saldo',
+              label: 'Gerir Saldo',
+              icon: Wallet,
             },
             {
               id: 'utilizadores',
@@ -1192,6 +1366,196 @@ export const AdminPanel: React.FC<AdminViewProps> = ({ isModal = false, onCloseM
           );
         })}
       </div>
+
+      {/* DEDICATED TAB: ADICIONAR / REMOVER SALDO */}
+      {activeTab === 'saldo' && (() => {
+        const activeUser =
+          usersById.get(saldoTabUserId) ?? usersList[0] ?? null;
+        const parsedAmt = Number(saldoTabAmount);
+        const validAmt = Number.isFinite(parsedAmt) && parsedAmt >= 0;
+        const currentBal = activeUser?.walletAvailableKz ?? 0;
+        const previewBal = !validAmt
+          ? currentBal
+          : saldoTabMode === 'CREDIT'
+            ? Math.round((currentBal + parsedAmt) * 100) / 100
+            : saldoTabMode === 'DEBIT'
+              ? Math.max(0, Math.round((currentBal - parsedAmt) * 100) / 100)
+              : Math.round(parsedAmt * 100) / 100;
+
+        return (
+          <section className="bg-white border border-[#E2DACB] rounded-2xl p-5 sm:p-6 space-y-5">
+            <div>
+              <h2 className="font-display font-bold text-lg text-[#1C2127]">
+                Adicionar ou Remover Saldo
+              </h2>
+              <p className="text-xs text-[#6E6A61] mt-0.5">
+                Selecione o utilizador, escolha se pretende adicionar, remover ou definir o saldo e
+                registe o motivo obrigatório.
+              </p>
+            </div>
+
+            {usersList.length === 0 ? (
+              <p className="text-xs text-[#6E6A61]">Nenhum utilizador registado ainda.</p>
+            ) : (
+              <form onSubmit={handleSubmitSaldoTab} className="space-y-4 max-w-xl">
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="saldo-tab-user"
+                    className="block text-xs font-semibold text-[#1C2127]"
+                  >
+                    Utilizador *
+                  </label>
+                  <select
+                    id="saldo-tab-user"
+                    value={activeUser?.id ?? ''}
+                    onChange={(e) => {
+                      setSaldoTabUserId(e.target.value);
+                      setSaldoTabError(null);
+                    }}
+                    className="w-full h-11 px-3 bg-[#FAF7F0] border border-[#E2DACB] rounded-xl text-sm text-[#1C2127]"
+                  >
+                    {usersList.map((u) => (
+                      <option key={u.id} value={u.id}>
+                        {u.fullName} — {u.email} ({formatKz(u.walletAvailableKz)})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 p-1 bg-[#FAF7F0] border border-[#E2DACB] rounded-xl">
+                  {(
+                    [
+                      { id: 'CREDIT', label: '+ Adicionar' },
+                      { id: 'DEBIT', label: '- Remover' },
+                      { id: 'SET', label: 'Saldo Exato' },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setSaldoTabMode(opt.id);
+                        setSaldoTabError(null);
+                        if (opt.id === 'SET' && activeUser && !saldoTabAmount) {
+                          setSaldoTabAmount(String(activeUser.walletAvailableKz));
+                        }
+                      }}
+                      className={`h-9 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                        saldoTabMode === opt.id
+                          ? opt.id === 'DEBIT'
+                            ? 'bg-[#991B1B] text-white'
+                            : opt.id === 'CREDIT'
+                              ? 'bg-emerald-700 text-white'
+                              : 'bg-[#161B24] text-white'
+                          : 'text-[#5A564E] hover:text-[#1C2127]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 p-4 rounded-xl bg-[#FAF7F0] border border-[#E2DACB] text-xs">
+                  <div>
+                    <span className="text-[#6E6A61] block">Saldo atual</span>
+                    <span className="font-mono tabular-nums text-base font-bold text-[#1C2127]">
+                      {formatKz(currentBal)}
+                    </span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[#6E6A61] block">Novo saldo previsto</span>
+                    <span
+                      className={`font-mono tabular-nums text-base font-bold ${
+                        saldoTabMode === 'DEBIT' ? 'text-[#991B1B]' : 'text-emerald-700'
+                      }`}
+                    >
+                      {formatKz(previewBal)}
+                    </span>
+                  </div>
+                </div>
+
+                {saldoTabError && (
+                  <div
+                    role="alert"
+                    className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-[#991B1B]"
+                  >
+                    {saldoTabError}
+                  </div>
+                )}
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="saldo-tab-amount"
+                    className="block text-xs font-semibold text-[#1C2127]"
+                  >
+                    Valor em Kz *
+                  </label>
+                  <input
+                    id="saldo-tab-amount"
+                    type="number"
+                    min={saldoTabMode === 'SET' ? '0' : '1'}
+                    step="0.01"
+                    required
+                    value={saldoTabAmount}
+                    onChange={(e) => {
+                      setSaldoTabAmount(e.target.value);
+                      if (saldoTabError) setSaldoTabError(null);
+                    }}
+                    placeholder="Ex: 10000"
+                    className="w-full h-11 px-3 bg-[#FAF7F0] border border-[#E2DACB] rounded-xl font-mono text-sm text-[#1C2127]"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="saldo-tab-reason"
+                    className="block text-xs font-semibold text-[#1C2127]"
+                  >
+                    Motivo / Observação *
+                  </label>
+                  <textarea
+                    id="saldo-tab-reason"
+                    rows={2}
+                    required
+                    value={saldoTabReason}
+                    onChange={(e) => {
+                      setSaldoTabReason(e.target.value);
+                      if (saldoTabError) setSaldoTabError(null);
+                    }}
+                    placeholder="Ex: Bónus, correção de depósito, estorno..."
+                    className="w-full p-3 bg-[#FAF7F0] border border-[#E2DACB] rounded-xl text-xs text-[#1C2127]"
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={actionBusy || saldoTabReason.trim().length < 3}
+                  className={`w-full sm:w-auto h-11 px-6 rounded-xl disabled:opacity-50 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer ${
+                    saldoTabMode === 'DEBIT'
+                      ? 'bg-[#991B1B] hover:bg-[#7F1D1D]'
+                      : 'bg-emerald-700 hover:bg-emerald-800'
+                  }`}
+                >
+                  {saldoTabMode === 'DEBIT' ? (
+                    <Minus className="w-4 h-4" />
+                  ) : (
+                    <Plus className="w-4 h-4" />
+                  )}
+                  <span>
+                    {actionBusy
+                      ? 'A aplicar...'
+                      : saldoTabMode === 'CREDIT'
+                        ? 'Confirmar Adição de Saldo'
+                        : saldoTabMode === 'DEBIT'
+                          ? 'Confirmar Remoção de Saldo'
+                          : 'Confirmar Novo Saldo'}
+                  </span>
+                </button>
+              </form>
+            )}
+          </section>
+        );
+      })()}
 
       {/* TAB 1 & TAB 2: APROVAÇÃO E REJEIÇÃO DE DEPÓSITOS OU SAQUES */}
       {(activeTab === 'depositos' || activeTab === 'saques') && (() => {
@@ -1636,8 +2000,8 @@ export const AdminPanel: React.FC<AdminViewProps> = ({ isModal = false, onCloseM
                     onChange={(e) => setManualMode(e.target.value as 'CREDIT' | 'DEBIT' | 'SET')}
                     className="h-10 px-3 bg-white border border-[#E2DACB] rounded-xl text-xs text-[#1C2127]"
                   >
-                    <option value="CREDIT">Creditar (+) ao Saldo</option>
-                    <option value="DEBIT">Debitar (-) do Saldo</option>
+                    <option value="CREDIT">Adicionar Saldo (+)</option>
+                    <option value="DEBIT">Remover Saldo (-)</option>
                     <option value="SET">Definir Saldo Exato</option>
                   </select>
 
@@ -1698,13 +2062,31 @@ export const AdminPanel: React.FC<AdminViewProps> = ({ isModal = false, onCloseM
                     <span className="font-mono">{selectedUserObj.referralCode || '—'}</span>
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <div className="text-right">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="text-right mr-1">
                     <span className="text-xs text-[#6E6A61] block">Saldo Disponível</span>
                     <span className="font-mono tabular-nums font-bold text-base text-[#8C7A52]">
                       {formatKz(selectedUserObj.walletAvailableKz)}
                     </span>
                   </div>
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => openBalanceModal(selectedUserObj, 'CREDIT')}
+                    className="h-9 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Adicionar Saldo</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={actionBusy}
+                    onClick={() => openBalanceModal(selectedUserObj, 'DEBIT')}
+                    className="h-9 px-3 rounded-xl border border-[#DC2626]/40 bg-white hover:bg-red-50 text-[#991B1B] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                  >
+                    <Minus className="w-3.5 h-3.5" />
+                    <span>Remover Saldo</span>
+                  </button>
                   <button
                     type="button"
                     disabled={actionBusy}
@@ -1932,6 +2314,18 @@ export const AdminPanel: React.FC<AdminViewProps> = ({ isModal = false, onCloseM
                                     <span>Comprovante</span>
                                   </button>
                                 )}
+                                {mov.status !== 'REJEITADO' && mov.status !== 'ANULADO' && (
+                                  <button
+                                    type="button"
+                                    disabled={actionBusy}
+                                    onClick={() => handleOpenRejectMovementModal(mov)}
+                                    className="h-7 px-2 rounded-lg border border-[#DC2626]/40 bg-white hover:bg-red-50 text-xs font-semibold text-[#991B1B] inline-flex items-center gap-1 cursor-pointer"
+                                    title="Rejeitar movimento com motivo obrigatório"
+                                  >
+                                    <XCircle className="w-3 h-3" />
+                                    <span>Rejeitar</span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -1978,8 +2372,7 @@ export const AdminPanel: React.FC<AdminViewProps> = ({ isModal = false, onCloseM
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
             <div>
               <h2 className="font-display font-bold text-lg text-[#1C2127]">
-                Todos os Usuários ({filteredUsers.length} de {liveMetrics.totalUsers}) ·{' '}
-                {liveMetrics.totalActivePlans} VIPs Activos
+                Todos os Usuários ({filteredUsers.length} de {liveMetrics.totalUsers})
               </h2>
               <p className="text-xs text-[#6E6A61]">
                 Edite dados de contacto, suspenda contas se necessário, ajuste saldos e consulte
@@ -2015,7 +2408,76 @@ export const AdminPanel: React.FC<AdminViewProps> = ({ isModal = false, onCloseM
                 Nenhum utilizador corresponde aos filtros selecionados.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                {/* Mobile stacked user cards — Adicionar/Remover Saldo immediately visible */}
+                <div className="lg:hidden divide-y divide-[#EFE8D8]">
+                  {filteredUsers.map((u) => (
+                    <div key={u.id} className="p-4 space-y-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[#1C2127] text-sm truncate">
+                            {u.fullName}
+                          </p>
+                          <p className="text-xs text-[#6E6A61] truncate">{u.email}</p>
+                          <p className="text-[11px] font-mono text-[#8E8A82]">
+                            Tel: {u.phone || '—'} ·{' '}
+                            <span className={getStatusColorClass(u.accountStatus)}>
+                              {u.accountStatus}
+                            </span>
+                          </p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <span className="text-[11px] text-[#6E6A61] block">Saldo</span>
+                          <span className="font-mono tabular-nums text-sm font-bold text-[#8C7A52]">
+                            {formatKz(u.walletAvailableKz)}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() => openBalanceModal(u, 'CREDIT')}
+                          className="h-9 px-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Adicionar Saldo</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() => openBalanceModal(u, 'DEBIT')}
+                          className="h-9 px-3 rounded-xl border border-[#DC2626]/40 bg-white hover:bg-red-50 text-[#991B1B] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                          <span>Remover Saldo</span>
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => inspectUserMovements(u.id)}
+                          className="flex-1 h-8 px-3 rounded-xl border border-[#E2DACB] bg-[#FAF7F0] text-xs font-semibold text-[#1C2127] cursor-pointer"
+                        >
+                          Movimentos
+                        </button>
+                        <button
+                          type="button"
+                          disabled={actionBusy}
+                          onClick={() => void handleToggleAccountStatus(u)}
+                          className="h-8 px-3 rounded-xl border border-[#E2DACB] bg-white text-xs text-[#6E6A61] cursor-pointer"
+                        >
+                          {u.accountStatus === 'SUSPENSO' ? 'Reativar' : 'Suspender'}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Desktop table */}
+                <div className="hidden lg:block overflow-x-auto">
                 <table className="w-full text-left text-sm">
                   <thead className="border-b border-[#E2DACB] text-xs text-[#6E6A61] bg-[#FAF7F0]">
                     <tr>
@@ -2112,58 +2574,53 @@ export const AdminPanel: React.FC<AdminViewProps> = ({ isModal = false, onCloseM
                         </td>
 
                         <td className="py-3 px-4 font-mono tabular-nums text-right font-semibold text-[#8C7A52] whitespace-nowrap">
-                          {editingBalanceId === u.id ? (
-                            <div className="inline-flex items-center gap-1.5">
-                              <input
-                                type="number"
-                                value={balanceDraft}
-                                onChange={(e) => setBalanceDraft(e.target.value)}
-                                className="w-28 h-8 px-2 border border-[#B5A379] rounded-lg text-xs text-right text-[#1C2127]"
-                              />
-                              <button
-                                type="button"
-                                onClick={() => void handleSaveUserBalance(u.id)}
-                                className="text-xs text-emerald-700 font-semibold cursor-pointer"
-                              >
-                                OK
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setEditingBalanceId(null)}
-                                className="text-xs text-[#6E6A61] cursor-pointer"
-                              >
-                                ×
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingBalanceId(u.id);
-                                setBalanceDraft(String(u.walletAvailableKz));
-                              }}
-                              className="hover:underline cursor-pointer"
-                              title="Clique para ajustar saldo"
-                            >
-                              {formatKz(u.walletAvailableKz)}
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => openBalanceModal(u, 'CREDIT')}
+                            className="hover:underline cursor-pointer"
+                            title="Clique para adicionar ou remover saldo"
+                          >
+                            {formatKz(u.walletAvailableKz)}
+                          </button>
                         </td>
 
                         <td className="py-3 px-4 text-right whitespace-nowrap">
-                          <button
-                            type="button"
-                            onClick={() => inspectUserMovements(u.id)}
-                            className="h-8 px-3 rounded-xl border border-[#E2DACB] bg-[#FAF7F0] hover:bg-[#EFE8D8] text-xs font-semibold text-[#1C2127] cursor-pointer whitespace-nowrap"
-                          >
-                            Movimentos
-                          </button>
+                          <div className="inline-flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={actionBusy}
+                              onClick={() => openBalanceModal(u, 'CREDIT')}
+                              className="h-8 px-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                              title="Adicionar saldo"
+                            >
+                              <Plus className="w-3 h-3" />
+                              <span>Saldo</span>
+                            </button>
+                            <button
+                              type="button"
+                              disabled={actionBusy}
+                              onClick={() => openBalanceModal(u, 'DEBIT')}
+                              className="h-8 px-2.5 rounded-xl border border-[#DC2626]/40 bg-white hover:bg-red-50 text-[#991B1B] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer whitespace-nowrap"
+                              title="Remover saldo"
+                            >
+                              <Minus className="w-3 h-3" />
+                              <span>Saldo</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => inspectUserMovements(u.id)}
+                              className="h-8 px-3 rounded-xl border border-[#E2DACB] bg-[#FAF7F0] hover:bg-[#EFE8D8] text-xs font-semibold text-[#1C2127] cursor-pointer whitespace-nowrap"
+                            >
+                              Movimentos
+                            </button>
+                          </div>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             )}
           </div>
         </section>
@@ -2523,6 +2980,330 @@ export const AdminPanel: React.FC<AdminViewProps> = ({ isModal = false, onCloseM
               <button
                 type="submit"
                 disabled={actionBusy || rejectReason.trim().length < 3}
+                className="h-9 px-4 rounded-xl bg-[#991B1B] hover:bg-[#7F1D1D] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
+              >
+                {actionBusy ? 'A rejeitar...' : 'Confirmar Rejeição'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL 3: ADICIONAR OU REMOVER SALDO */}
+      {balanceModalOpen && (() => {
+        const balanceModalUser =
+          usersById.get(balanceModalUserId) ?? usersList[0] ?? null;
+        const currentBal = balanceModalUser?.walletAvailableKz ?? 0;
+        const parsedAmt = Number(balanceModalAmount);
+        const validAmt = Number.isFinite(parsedAmt) && parsedAmt >= 0;
+        const previewBalance = !validAmt
+          ? currentBal
+          : balanceModalMode === 'CREDIT'
+            ? Math.round((currentBal + parsedAmt) * 100) / 100
+            : balanceModalMode === 'DEBIT'
+              ? Math.max(0, Math.round((currentBal - parsedAmt) * 100) / 100)
+              : Math.round(parsedAmt * 100) / 100;
+
+        return (
+          <div
+            className="fixed inset-0 z-[70] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
+            role="dialog"
+            aria-modal="true"
+          >
+            <form
+              onSubmit={handleSubmitBalanceModal}
+              className="bg-white border border-[#E2DACB] rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-semibold uppercase tracking-wider text-[#8C7A52]">
+                    Ajuste Auditado de Carteira
+                  </p>
+                  <h3 className="font-display text-lg font-bold text-[#1C2127]">
+                    {balanceModalMode === 'CREDIT'
+                      ? 'Adicionar Saldo'
+                      : balanceModalMode === 'DEBIT'
+                        ? 'Remover Saldo'
+                        : 'Definir Saldo Exato'}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setBalanceModalOpen(false)}
+                  className="p-1 text-[#6E6A61] hover:text-[#1C2127] cursor-pointer"
+                  aria-label="Fechar ajuste de saldo"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="balance-modal-user"
+                  className="block text-xs font-semibold text-[#1C2127]"
+                >
+                  Utilizador *
+                </label>
+                <select
+                  id="balance-modal-user"
+                  value={balanceModalUser?.id ?? ''}
+                  onChange={(e) => {
+                    setBalanceModalUserId(e.target.value);
+                    setBalanceModalError(null);
+                  }}
+                  className="w-full h-10 px-3 bg-[#FAF7F0] border border-[#E2DACB] rounded-xl text-xs text-[#1C2127]"
+                >
+                  {usersList.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.fullName} — {u.email} ({formatKz(u.walletAvailableKz)})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5 p-1 bg-[#FAF7F0] border border-[#E2DACB] rounded-xl">
+                {(
+                  [
+                    { id: 'CREDIT', label: '+ Adicionar' },
+                    { id: 'DEBIT', label: '- Remover' },
+                    { id: 'SET', label: 'Exato' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      setBalanceModalMode(opt.id);
+                      setBalanceModalError(null);
+                      if (opt.id === 'SET' && balanceModalUser && !balanceModalAmount) {
+                        setBalanceModalAmount(String(balanceModalUser.walletAvailableKz));
+                      }
+                    }}
+                    className={`h-8 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                      balanceModalMode === opt.id
+                        ? opt.id === 'DEBIT'
+                          ? 'bg-[#991B1B] text-white'
+                          : opt.id === 'CREDIT'
+                            ? 'bg-emerald-700 text-white'
+                            : 'bg-[#161B24] text-white'
+                        : 'text-[#5A564E] hover:text-[#1C2127]'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 p-3 rounded-xl bg-[#FAF7F0] border border-[#E2DACB] text-xs">
+                <div>
+                  <span className="text-[#6E6A61] block">Saldo atual</span>
+                  <span className="font-mono tabular-nums font-bold text-[#1C2127]">
+                    {formatKz(currentBal)}
+                  </span>
+                </div>
+                <div className="text-right">
+                  <span className="text-[#6E6A61] block">Novo saldo previsto</span>
+                  <span
+                    className={`font-mono tabular-nums font-bold ${
+                      balanceModalMode === 'DEBIT' ? 'text-[#991B1B]' : 'text-emerald-700'
+                    }`}
+                  >
+                    {formatKz(previewBalance)}
+                  </span>
+                </div>
+              </div>
+
+              {balanceModalError && (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-[#991B1B]"
+                >
+                  {balanceModalError}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="balance-modal-amount"
+                  className="block text-xs font-semibold text-[#1C2127]"
+                >
+                  Valor em Kz *
+                </label>
+                <input
+                  id="balance-modal-amount"
+                  type="number"
+                  min={balanceModalMode === 'SET' ? '0' : '1'}
+                  step="0.01"
+                  required
+                  value={balanceModalAmount}
+                  onChange={(e) => {
+                    setBalanceModalAmount(e.target.value);
+                    if (balanceModalError) setBalanceModalError(null);
+                  }}
+                  placeholder="Ex: 10000"
+                  className="w-full h-10 px-3 bg-[#FAF7F0] border border-[#E2DACB] rounded-xl font-mono text-sm text-[#1C2127] focus:outline-none focus:border-[#B5A379]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="balance-modal-reason"
+                  className="block text-xs font-semibold text-[#1C2127]"
+                >
+                  Motivo / Observação *
+                </label>
+                <textarea
+                  id="balance-modal-reason"
+                  rows={2}
+                  required
+                  value={balanceModalReason}
+                  onChange={(e) => {
+                    setBalanceModalReason(e.target.value);
+                    if (balanceModalError) setBalanceModalError(null);
+                  }}
+                  placeholder="Ex: Bónus promocional, correção de depósito, estorno..."
+                  className="w-full p-3 bg-[#FAF7F0] border border-[#E2DACB] rounded-xl text-xs text-[#1C2127] focus:outline-none focus:border-[#B5A379]"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setBalanceModalOpen(false)}
+                  className="h-9 px-4 rounded-xl border border-[#E2DACB] text-xs font-semibold text-[#5A564E] cursor-pointer"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  disabled={actionBusy || !balanceModalUser || balanceModalReason.trim().length < 3}
+                  className={`h-9 px-4 rounded-xl disabled:opacity-50 text-white text-xs font-semibold cursor-pointer ${
+                    balanceModalMode === 'DEBIT'
+                      ? 'bg-[#991B1B] hover:bg-[#7F1D1D]'
+                      : 'bg-emerald-700 hover:bg-emerald-800'
+                  }`}
+                >
+                  {actionBusy
+                    ? 'A aplicar...'
+                    : balanceModalMode === 'CREDIT'
+                      ? 'Confirmar Adição'
+                      : balanceModalMode === 'DEBIT'
+                        ? 'Confirmar Remoção'
+                        : 'Confirmar Saldo'}
+                </button>
+              </div>
+            </form>
+          </div>
+        );
+      })()}
+
+      {/* MODAL 4: MOTIVO OBRIGATÓRIO DE REJEIÇÃO PARA QUALQUER MOVIMENTO */}
+      {rejectModalMov && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
+          role="dialog"
+          aria-modal="true"
+        >
+          <form
+            onSubmit={handleConfirmRejectMovement}
+            className="bg-white border border-[#E2DACB] rounded-2xl max-w-md w-full p-5 sm:p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-wider text-[#991B1B]">
+                  Rejeição Obrigatória com Motivo
+                </p>
+                <h3 className="font-display text-lg font-bold text-[#1C2127]">
+                  Rejeitar Movimento
+                </h3>
+                <p className="text-xs text-[#6E6A61] mt-0.5">
+                  {rejectModalMov.typeLabel} ·{' '}
+                  <span className="font-mono font-semibold text-[#1C2127]">
+                    {formatKz(rejectModalMov.amountKz)}
+                  </span>
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setRejectModalMov(null);
+                  setMovModalRejectError(null);
+                }}
+                className="p-1 text-[#6E6A61] hover:text-[#1C2127] cursor-pointer"
+                aria-label="Cancelar rejeição"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {movModalRejectError && (
+              <div
+                role="alert"
+                className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-[#991B1B]"
+              >
+                {movModalRejectError}
+              </div>
+            )}
+
+            <div className="space-y-2">
+              <span className="block text-xs font-semibold text-[#6E6A61]">
+                Motivos frequentes
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {MOVEMENT_REJECT_REASONS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => {
+                      setMovModalRejectReason(preset);
+                      setMovModalRejectError(null);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium cursor-pointer transition-colors ${
+                      movModalRejectReason === preset
+                        ? 'bg-[#991B1B] text-white border-[#991B1B]'
+                        : 'bg-[#FAF7F0] text-[#5A564E] border-[#E2DACB] hover:border-[#991B1B]/40'
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="mov-reject-reason-input"
+                className="block text-xs font-semibold text-[#1C2127]"
+              >
+                Motivo da rejeição *
+              </label>
+              <textarea
+                id="mov-reject-reason-input"
+                rows={3}
+                value={movModalRejectReason}
+                onChange={(e) => {
+                  setMovModalRejectReason(e.target.value);
+                  if (movModalRejectError) setMovModalRejectError(null);
+                }}
+                placeholder="Indique claramente o motivo para ficar registado no histórico..."
+                className="w-full p-3 bg-[#FAF7F0] border border-[#E2DACB] rounded-xl text-xs text-[#1C2127] focus:outline-none focus:border-[#991B1B]"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setRejectModalMov(null);
+                  setMovModalRejectError(null);
+                }}
+                className="h-9 px-4 rounded-xl border border-[#E2DACB] text-xs font-semibold text-[#5A564E] cursor-pointer"
+              >
+                Cancelar
+              </button>
+              <button
+                type="submit"
+                disabled={actionBusy || movModalRejectReason.trim().length < 3}
                 className="h-9 px-4 rounded-xl bg-[#991B1B] hover:bg-[#7F1D1D] disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
               >
                 {actionBusy ? 'A rejeitar...' : 'Confirmar Rejeição'}

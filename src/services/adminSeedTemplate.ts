@@ -5,7 +5,7 @@ import type {
   VipPlanDefinition,
 } from '../types/invest.ts';
 
-export const REMOVED_VIP_PLAN_IDS = ['primeira-vip-1'] as const;
+export const REMOVED_VIP_PLAN_IDS: readonly string[] = [];
 
 export const INITIAL_PLATFORM_CONFIG: Omit<PlatformConfig, 'updatedAt'> = {
   minRechargeKz: 500,
@@ -24,12 +24,12 @@ export const INITIAL_PLATFORM_CONFIG: Omit<PlatformConfig, 'updatedAt'> = {
     {
       index: '01.',
       title: 'Escolha a sua Classe VIP',
-      body: 'Planos em Kwanza desde 10.000 Kz até 1.000.000 Kz, distribuídos por Primeira, Segunda e Terceira Classe.',
+      body: 'Planos em Kwanza desde 5.000 Kz até 1.000.000 Kz, distribuídos por Primeira, Segunda e Terceira Classe.',
     },
     {
       index: '02.',
       title: 'Ciclo transparente de 25 dias',
-      body: 'Cada plano gera 30% de rendimento diário (10% por tarefa, 3 tarefas por dia, 75 tarefas no total) com projeção integral visível antes da ativação.',
+      body: 'Cada plano oferece rendimento diário até 30% (3 tarefas por dia, 75 tarefas no total) com projeção integral visível antes da ativação.',
     },
     {
       index: '03.',
@@ -98,7 +98,7 @@ export const INITIAL_VIP_CLASSES: Array<VipClassDefinition & { order: number }> 
     id: 'primeira',
     title: 'PRIMEIRA CLASSE',
     subtitle: 'Planos iniciais durante 25 dias · 3 tarefas/dia · 75 tarefas por plano.',
-    rangeLabel: '10.000 Kz — 30.000 Kz',
+    rangeLabel: '5.000 Kz — 30.000 Kz',
     imagePath: '/src/assets/images/class_first_emblem_1796487170241.jpg',
     accentTone: 'gold',
     order: 1,
@@ -125,6 +125,17 @@ export const INITIAL_VIP_CLASSES: Array<VipClassDefinition & { order: number }> 
 
 export const INITIAL_VIP_PLANS: Array<VipPlanDefinition & { order: number }> = [
   {
+    id: 'primeira-vip-1',
+    classId: 'primeira',
+    className: 'PRIMEIRA CLASSE',
+    vipName: 'VIP 1',
+    investmentKz: 5000,
+    dailyGainKz: 1000,
+    total45DaysKz: 25000,
+    durationDays: 25,
+    order: 1,
+  },
+  {
     id: 'primeira-vip-2',
     classId: 'primeira',
     className: 'PRIMEIRA CLASSE',
@@ -133,7 +144,7 @@ export const INITIAL_VIP_PLANS: Array<VipPlanDefinition & { order: number }> = [
     dailyGainKz: 3000,
     total45DaysKz: 75000,
     durationDays: 25,
-    order: 1,
+    order: 2,
   },
   {
     id: 'primeira-vip-3',
@@ -144,7 +155,7 @@ export const INITIAL_VIP_PLANS: Array<VipPlanDefinition & { order: number }> = [
     dailyGainKz: 4500,
     total45DaysKz: 112500,
     durationDays: 25,
-    order: 2,
+    order: 3,
   },
   {
     id: 'primeira-vip-4',
@@ -155,7 +166,7 @@ export const INITIAL_VIP_PLANS: Array<VipPlanDefinition & { order: number }> = [
     dailyGainKz: 6000,
     total45DaysKz: 150000,
     durationDays: 25,
-    order: 3,
+    order: 4,
   },
   {
     id: 'primeira-vip-5',
@@ -166,7 +177,7 @@ export const INITIAL_VIP_PLANS: Array<VipPlanDefinition & { order: number }> = [
     dailyGainKz: 9000,
     total45DaysKz: 225000,
     durationDays: 25,
-    order: 4,
+    order: 5,
   },
   {
     id: 'segunda-vip-1',
@@ -177,7 +188,7 @@ export const INITIAL_VIP_PLANS: Array<VipPlanDefinition & { order: number }> = [
     dailyGainKz: 15000,
     total45DaysKz: 375000,
     durationDays: 25,
-    order: 5,
+    order: 6,
   },
   {
     id: 'segunda-vip-2',
@@ -188,7 +199,7 @@ export const INITIAL_VIP_PLANS: Array<VipPlanDefinition & { order: number }> = [
     dailyGainKz: 30000,
     total45DaysKz: 750000,
     durationDays: 25,
-    order: 6,
+    order: 7,
   },
   {
     id: 'segunda-vip-3',
@@ -199,7 +210,7 @@ export const INITIAL_VIP_PLANS: Array<VipPlanDefinition & { order: number }> = [
     dailyGainKz: 45000,
     total45DaysKz: 1125000,
     durationDays: 25,
-    order: 7,
+    order: 8,
   },
   {
     id: 'segunda-vip-4',
@@ -210,7 +221,7 @@ export const INITIAL_VIP_PLANS: Array<VipPlanDefinition & { order: number }> = [
     dailyGainKz: 60000,
     total45DaysKz: 1500000,
     durationDays: 25,
-    order: 8,
+    order: 9,
   },
   {
     id: 'segunda-vip-5',
@@ -221,7 +232,7 @@ export const INITIAL_VIP_PLANS: Array<VipPlanDefinition & { order: number }> = [
     dailyGainKz: 90000,
     total45DaysKz: 2250000,
     durationDays: 25,
-    order: 9,
+    order: 10,
   },
   {
     id: 'terceira-vip-1',
@@ -232,7 +243,7 @@ export const INITIAL_VIP_PLANS: Array<VipPlanDefinition & { order: number }> = [
     dailyGainKz: 120000,
     total45DaysKz: 3000000,
     durationDays: 25,
-    order: 10,
+    order: 11,
   },
   {
     id: 'terceira-vip-2',
@@ -243,7 +254,7 @@ export const INITIAL_VIP_PLANS: Array<VipPlanDefinition & { order: number }> = [
     dailyGainKz: 180000,
     total45DaysKz: 4500000,
     durationDays: 25,
-    order: 11,
+    order: 12,
   },
   {
     id: 'terceira-vip-3',
@@ -254,7 +265,7 @@ export const INITIAL_VIP_PLANS: Array<VipPlanDefinition & { order: number }> = [
     dailyGainKz: 240000,
     total45DaysKz: 6000000,
     durationDays: 25,
-    order: 12,
+    order: 13,
   },
   {
     id: 'terceira-vip-4',
@@ -265,6 +276,6 @@ export const INITIAL_VIP_PLANS: Array<VipPlanDefinition & { order: number }> = [
     dailyGainKz: 300000,
     total45DaysKz: 7500000,
     durationDays: 25,
-    order: 13,
+    order: 14,
   },
 ];

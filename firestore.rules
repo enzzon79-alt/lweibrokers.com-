@@ -695,7 +695,7 @@ service cloud.firestore {
       allow create: if isSignedIn() && isValidVipPlan(incoming(), planId) && (
         isAdmin() ||
         planId in [
-          'primeira-vip-2', 'primeira-vip-3', 'primeira-vip-4', 'primeira-vip-5',
+          'primeira-vip-1', 'primeira-vip-2', 'primeira-vip-3', 'primeira-vip-4', 'primeira-vip-5',
           'segunda-vip-1', 'segunda-vip-2', 'segunda-vip-3', 'segunda-vip-4', 'segunda-vip-5',
           'terceira-vip-1', 'terceira-vip-2', 'terceira-vip-3', 'terceira-vip-4'
         ]

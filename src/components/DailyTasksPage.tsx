@@ -81,8 +81,8 @@ export const DailyTasksPage: React.FC<DailyTasksPageProps> = ({
   };
 
   return (
-    <div className="space-y-8">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E2DACB] pb-5">
+    <div className="space-y-6 sm:space-y-8">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E2DACB] pb-4">
         <div>
           <p className="text-xs font-semibold text-[#8C7A52] uppercase tracking-wider mb-1">
             Ciclo Diário
@@ -103,84 +103,9 @@ export const DailyTasksPage: React.FC<DailyTasksPageProps> = ({
         </div>
       </div>
 
-      {/* Contextual Info Matching Tarefas Diárias */}
-      <section className="bg-white border border-[#E2DACB] rounded-2xl grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#EFE8D8] shadow-[0_2px_10px_rgba(28,33,39,0.03)]">
-        <div className="p-5 space-y-1">
-          <p className="text-xs font-semibold text-[#8C7A52]">
-            01. {clicksRequired} Cliques Diários
-          </p>
-          <p className="text-sm font-bold text-[#1C2127]">Validação na roda de rendimento</p>
-          <p className="text-xs text-[#6E6A61] leading-relaxed">
-            Cada clique regista 1/{clicksRequired} do ganho diário correspondente aos seus planos VIP ativos.
-          </p>
-        </div>
-        <div className="p-5 space-y-1">
-          <p className="text-xs font-semibold text-[#8C7A52]">
-            02. Crédito ao {clicksRequired}/{clicksRequired}
-          </p>
-          <p className="text-sm font-bold text-[#1C2127]">Entrada automática na carteira</p>
-          <p className="text-xs text-[#6E6A61] leading-relaxed">
-            Ao concluir o último clique, o valor total do dia é transferido para o seu saldo em Kz.
-          </p>
-        </div>
-        <div className="p-5 space-y-1">
-          <p className="text-xs font-semibold text-[#8C7A52]">03. Renovação Diária</p>
-          <p className="text-sm font-bold text-[#1C2127]">
-            Ciclo sincronizado de {durationDays} dias ({durationDays * clicksRequired} tarefas)
-          </p>
-          <p className="text-xs text-[#6E6A61] leading-relaxed">
-            Após completar as {clicksRequired} tarefas, o botão fica bloqueado até ao dia seguinte do calendário.
-          </p>
-        </div>
-      </section>
-
-      {!hasActivePlans && (
-        <div className="bg-white border border-[#C9BC9C] rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
-          <div className="flex items-start gap-3.5">
-            <AlertCircle className="w-6 h-6 text-[#8C7A52] shrink-0 mt-0.5" />
-            <div className="space-y-1">
-              <h2 className="font-display text-lg font-bold text-[#1C2127]">
-                Nenhum plano VIP ativo
-              </h2>
-              <p className="text-sm text-[#6E6A61]">
-                Selecione um plano numa das três Classes VIP para realizar as tarefas diárias.
-              </p>
-            </div>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => onNavigate('classes')}
-            className="h-11 px-5 rounded-xl bg-[#B5A57D] hover:bg-[#A39268] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Crown className="w-4 h-4" />
-            <span>Consultar Classes VIP</span>
-          </button>
-        </div>
-      )}
-
-      {error && (
-        <div
-          role="alert"
-          className="p-4 rounded-xl bg-red-50 border border-red-200 text-sm text-red-900 flex items-center gap-3"
-        >
-          <AlertCircle className="w-5 h-5 shrink-0 text-[#DC2626]" />
-          <span>{error}</span>
-        </div>
-      )}
-
-      {successMsg && (
-        <div
-          role="status"
-          className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-900 flex items-center gap-3"
-        >
-          <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-700" />
-          <span>{successMsg}</span>
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-        <div className="lg:col-span-7 bg-white border border-[#E2DACB] rounded-3xl p-6 sm:p-10 flex flex-col items-center justify-center space-y-8 shadow-[0_2px_12px_rgba(28,33,39,0.04)]">
+      {/* Primary Task Wheel placed directly at the top */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-center">
+        <div className="lg:col-span-7 bg-white border border-[#E2DACB] rounded-3xl p-6 sm:p-10 flex flex-col items-center justify-center space-y-6 sm:space-y-8 shadow-[0_2px_12px_rgba(28,33,39,0.04)]">
           <div className="text-center space-y-2">
             <p className="font-mono tabular-nums text-lg sm:text-xl font-bold tracking-wide text-[#1C2127]">
               TAREFAS CONCLUÍDAS:{' '}
@@ -263,6 +188,26 @@ export const DailyTasksPage: React.FC<DailyTasksPageProps> = ({
               )}
             </motion.button>
           </div>
+
+          {error && (
+            <div
+              role="alert"
+              className="w-full p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs sm:text-sm text-red-900 flex items-center gap-3"
+            >
+              <AlertCircle className="w-5 h-5 shrink-0 text-[#DC2626]" />
+              <span>{error}</span>
+            </div>
+          )}
+
+          {successMsg && (
+            <div
+              role="status"
+              className="w-full p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-900 flex items-center gap-3"
+            >
+              <CheckCircle2 className="w-5 h-5 shrink-0 text-emerald-700" />
+              <span>{successMsg}</span>
+            </div>
+          )}
         </div>
 
         <div className="lg:col-span-5 space-y-4">
@@ -345,6 +290,62 @@ export const DailyTasksPage: React.FC<DailyTasksPageProps> = ({
           )}
         </div>
       </div>
+
+      {!hasActivePlans && (
+        <div className="bg-white border border-[#C9BC9C] rounded-2xl p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div className="flex items-start gap-3.5">
+            <AlertCircle className="w-6 h-6 text-[#8C7A52] shrink-0 mt-0.5" />
+            <div className="space-y-1">
+              <h2 className="font-display text-lg font-bold text-[#1C2127]">
+                Nenhum plano VIP ativo
+              </h2>
+              <p className="text-sm text-[#6E6A61]">
+                Selecione um plano numa das três Classes VIP para realizar as tarefas diárias.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('classes')}
+            className="h-11 px-5 rounded-xl bg-[#B5A57D] hover:bg-[#A39268] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Crown className="w-4 h-4" />
+            <span>Consultar Classes VIP</span>
+          </button>
+        </div>
+      )}
+
+      {/* Contextual Info placed below the task wheel */}
+      <section className="bg-white border border-[#E2DACB] rounded-2xl grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x divide-[#EFE8D8] shadow-[0_2px_10px_rgba(28,33,39,0.03)]">
+        <div className="p-5 space-y-1">
+          <p className="text-xs font-semibold text-[#8C7A52]">
+            01. {clicksRequired} Cliques Diários
+          </p>
+          <p className="text-sm font-bold text-[#1C2127]">Validação na roda de rendimento</p>
+          <p className="text-xs text-[#6E6A61] leading-relaxed">
+            Cada clique regista 1/{clicksRequired} do ganho diário correspondente aos seus planos VIP ativos.
+          </p>
+        </div>
+        <div className="p-5 space-y-1">
+          <p className="text-xs font-semibold text-[#8C7A52]">
+            02. Crédito ao {clicksRequired}/{clicksRequired}
+          </p>
+          <p className="text-sm font-bold text-[#1C2127]">Entrada automática na carteira</p>
+          <p className="text-xs text-[#6E6A61] leading-relaxed">
+            Ao concluir o último clique, o valor total do dia é transferido para o seu saldo em Kz.
+          </p>
+        </div>
+        <div className="p-5 space-y-1">
+          <p className="text-xs font-semibold text-[#8C7A52]">03. Renovação Diária</p>
+          <p className="text-sm font-bold text-[#1C2127]">
+            Ciclo sincronizado de {durationDays} dias ({durationDays * clicksRequired} tarefas)
+          </p>
+          <p className="text-xs text-[#6E6A61] leading-relaxed">
+            Após completar as {clicksRequired} tarefas, o botão fica bloqueado até ao dia seguinte do calendário.
+          </p>
+        </div>
+      </section>
     </div>
   );
 };

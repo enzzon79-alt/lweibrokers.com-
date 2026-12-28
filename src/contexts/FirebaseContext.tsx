@@ -303,11 +303,9 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       (snap) => {
         const docs = snap.docs.map((d) => d.data() as VipPlanDefinition);
         const removedSet = new Set<string>(REMOVED_VIP_PLAN_IDS);
-        setRawHasRemovedPlan(docs.some((p) => removedSet.has(p.id) || p.investmentKz === 5000));
+        setRawHasRemovedPlan(docs.some((p) => removedSet.has(p.id)));
         setRawCatalogLoaded(true);
-        setVipPlans(
-          docs.filter((p) => !removedSet.has(p.id) && p.investmentKz !== 5000),
-        );
+        setVipPlans(docs.filter((p) => !removedSet.has(p.id)));
       },
       (error) => handleFirestoreError(error, OperationType.LIST, 'vip_plans'),
     );
@@ -431,13 +429,23 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     void syncExpiredPlansIfNeeded(userAccount);
   }, [userAccount]);
 
-  // One-time auto-migration when admin connects if Firestore still holds the old 45-day / 5.000 Kz catalog
+  // One-time auto-migration when admin connects if Firestore lacks VIP 1 (5.000 Kz) or holds outdated values
   const catalogNeedsV2Migration = useMemo(() => {
     if (!rawCatalogLoaded) return false;
     if (rawHasRemovedPlan) return true;
     if (platformConfig && platformConfig.planDurationDays !== 25) return true;
     const firstClass = vipClasses.find((c) => c.id === 'primeira');
-    if (firstClass && (firstClass.rangeLabel.includes('5.000') || firstClass.subtitle.includes('45'))) {
+    if (firstClass && (!firstClass.rangeLabel.includes('5.000') || firstClass.subtitle.includes('45'))) {
+      return true;
+    }
+    const vip1 = vipPlans.find((p) => p.id === 'primeira-vip-1');
+    if (
+      !vip1 ||
+      vip1.investmentKz !== 5000 ||
+      vip1.dailyGainKz !== 1000 ||
+      vip1.durationDays !== 25 ||
+      vip1.total45DaysKz !== 25000
+    ) {
       return true;
     }
     const vip2 = vipPlans.find((p) => p.id === 'primeira-vip-2');
@@ -455,7 +463,7 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     });
   }, [firebaseUser, isAdmin, catalogNeedsV2Migration]);
 
-  // Ensure displayed config, classes, and plans reflect the updated 25-day catalog even before admin migrates Firestore
+  // Ensure displayed config, classes, and plans reflect the updated 25-day catalog (with VIP 1) even before admin migrates Firestore
   const effectivePlatformConfig = useMemo<PlatformConfig | null>(() => {
     if (!platformConfig) return null;
     if (platformConfig.planDurationDays !== 25) {
@@ -469,18 +477,29 @@ export const FirebaseProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const effectiveVipClasses = useMemo<VipClassDefinition[]>(() => {
     if (vipClasses.length === 0) return [];
-    const hasOutdated = vipClasses.some(
-      (c) => c.rangeLabel.includes('5.000') || c.subtitle.includes('45'),
-    );
+    const firstClass = vipClasses.find((c) => c.id === 'primeira');
+    const hasOutdated =
+      !firstClass ||
+      !firstClass.rangeLabel.includes('5.000') ||
+      vipClasses.some((c) => c.subtitle.includes('45'));
     return hasOutdated ? INITIAL_VIP_CLASSES : vipClasses;
   }, [vipClasses]);
 
   const effectiveVipPlans = useMemo<VipPlanDefinition[]>(() => {
     if (!rawCatalogLoaded) return [];
     const removedSet = new Set<string>(REMOVED_VIP_PLAN_IDS);
-    const cleaned = vipPlans.filter((p) => !removedSet.has(p.id) && p.investmentKz !== 5000);
+    const cleaned = vipPlans.filter((p) => !removedSet.has(p.id));
+    const hasVip1 = cleaned.some(
+      (p) =>
+        p.id === 'primeira-vip-1' &&
+        p.investmentKz === 5000 &&
+        p.dailyGainKz === 1000 &&
+        p.durationDays === 25 &&
+        p.total45DaysKz === 25000,
+    );
     const hasOutdated =
       cleaned.length === 0 ||
+      !hasVip1 ||
       cleaned.some((p) => {
         const expected = INITIAL_VIP_PLANS.find((sp) => sp.id === p.id);
         if (!expected) return p.durationDays !== 25;
